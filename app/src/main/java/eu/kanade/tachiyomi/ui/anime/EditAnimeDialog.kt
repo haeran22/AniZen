@@ -85,12 +85,18 @@ fun EditAnimeDialog(
     val getTracks = remember { Injekt.get<GetTracks>() }
     val trackerManager = remember { Injekt.get<TrackerManager>() }
     val tracks = remember { mutableStateOf(emptyList<Pair<Track, Tracker>>()) }
+        val context = androidx.compose.ui.platform.LocalContext.current
+    var seasonText by remember(anime.id) {
+        mutableStateOf(AnimeSeasonStore.getSeason(context, anime).toString())
+    }
     AlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = {
             TextButton(
                 onClick = {
                     val binding = binding ?: return@TextButton
+                    val parsedSeason = seasonText.filter { it.isDigit() }.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                    AnimeSeasonStore.setSeason(context, anime, parsedSeason)
                     onPositiveClick(
                         binding.title.text.toString(),
                         binding.mangaAuthor.text.toString(),
@@ -147,7 +153,18 @@ fun EditAnimeDialog(
                             }
                             .root
                     },
-                    modifier = Modifier.fillMaxWidth(),
+ modifier = Modifier.fillMaxWidth(),
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = seasonText,
+                    onValueChange = { input ->
+                        seasonText = input.filter { it.isDigit() }
+                    },
+                    label = { Text("Temporada (Sxx para Emby / Local)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
                 )
             }
         },
@@ -169,7 +186,8 @@ fun EditAnimeDialog(
         LocalMetadataSearchDialog(
             anime = anime,
             onDismissRequest = { showLocalMetadataDialogue.value = false },
-            onApplyMetadata = { title, author, artist, description, genres, status, coverSaved ->
+                       onApplyMetadata = { title, author, artist, description, genres, status, coverSaved, season ->
+                seasonText = season.coerceAtLeast(1).toString()
                 val currentBinding = binding ?: return@LocalMetadataSearchDialog
                 setTextIfNotBlank(currentBinding.title::setText, title)
                 setTextIfNotBlank(currentBinding.mangaAuthor::setText, author)
