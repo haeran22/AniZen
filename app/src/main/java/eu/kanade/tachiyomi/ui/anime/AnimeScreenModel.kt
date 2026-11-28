@@ -1143,7 +1143,7 @@ class AnimeScreenModel(
     }
     // ANZ <--
 
-    fun updateAnimeInfo(
+        fun updateAnimeInfo(
         title: String?,
         author: String?,
         artist: String?,
@@ -1172,6 +1172,8 @@ class AnimeScreenModel(
                 lastUpdate = anime.lastUpdate + 1,
             )
             (sourceManager.get(LocalAnimeSource.ID) as LocalAnimeSource).updateAnimeInfo(anime.toSAnime())
+            val savedSeason = AnimeSeasonStore.getSeason(context, anime)
+            AnimeSeasonStore.writeSeasonToDetailsJson(anime.url, savedSeason)
             screenModelScope.launchNonCancellable {
                 updateAnime.await(
                     AnimeUpdate(
@@ -1203,6 +1205,7 @@ class AnimeScreenModel(
             )
         }
     }
+
 
     fun toggleFavorite(checkDuplicate: Boolean = true) {
         toggleFavorite(
