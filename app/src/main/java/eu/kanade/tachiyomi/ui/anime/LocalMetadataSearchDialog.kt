@@ -330,29 +330,45 @@ fun LocalMetadataSearchDialog(
                         )
                     }
 
-                    // Selector de temporada
-                    if (meta.seasons.isNotEmpty()) {
-                        Text(
-                            text = "Temporada:",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
+                    // Selector de temporada + campo numérico editable
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = selectedSeason.toString(),
+                            onValueChange = { input ->
+                                val num = input.filter { it.isDigit() }.toIntOrNull()
+                                if (num != null && num > 0) {
+                                    selectedSeason = num
+                                } else if (input.isEmpty()) {
+                                    selectedSeason = 1
+                                }
+                            },
+                            modifier = Modifier.width(120.dp),
+                            singleLine = true,
+                            label = { Text("Temporada") },
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            meta.seasons.take(6).forEach { s ->
-                                FilterChip(
-                                    selected = selectedSeason == s.seasonNumber,
-                                    onClick = {
-                                        selectedSeason = s.seasonNumber
-                                        loadDetailsFor(selectedItem!!, s.seasonNumber)
-                                    },
-                                    label = { Text("T${s.seasonNumber} (${s.episodeCount})") },
-                                )
+                        if (meta.seasons.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                meta.seasons.take(4).forEach { s ->
+                                    FilterChip(
+                                        selected = selectedSeason == s.seasonNumber,
+                                        onClick = {
+                                            selectedSeason = s.seasonNumber
+                                            loadDetailsFor(selectedItem!!, s.seasonNumber)
+                                        },
+                                        label = { Text("T${s.seasonNumber}") },
+                                    )
+                                }
                             }
                         }
                     }
+
 
                     // Búsqueda manual de portada en Bangumi
                     Row(
@@ -465,6 +481,7 @@ fun LocalMetadataSearchDialog(
                                     meta.genres,
                                     meta.status,
                                     !activeCoverUrl.isNullOrBlank(),
+                                    selectedSeason,
                                 )
                                 onDismissRequest()
                             }.onFailure { err ->
