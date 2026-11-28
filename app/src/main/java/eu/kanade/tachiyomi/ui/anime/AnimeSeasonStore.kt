@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.anime
 
 import android.content.Context
+import tachiyomi.core.common.storage.extension
+import tachiyomi.core.common.storage.nameWithoutExtension
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
