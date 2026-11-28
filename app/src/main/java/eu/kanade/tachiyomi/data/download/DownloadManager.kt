@@ -4,6 +4,7 @@ import android.content.Context
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.ui.anime.AnimeSeasonStore
 import eu.kanade.tachiyomi.util.size
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
@@ -33,11 +34,6 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 
-/**
- * This class is used to manage episode downloads in the application. It must be instantiated once
- * and retrieved through dependency injection. You can use this class to queue new episodes or query
- * downloaded episodes.
- */
 class DownloadManager(
     private val context: Context,
     private val storageManager: StorageManager = Injekt.get(),
@@ -49,9 +45,6 @@ class DownloadManager(
     private val deleteEpisodes: tachiyomi.domain.episode.interactor.DeleteEpisodes = Injekt.get(),
 ) {
 
-    /**
-     * Downloader whose only task is to download episodes.
-     */
     private val downloader = Downloader(context, provider, cache, sourceManager)
 
     val isRunning: Boolean
@@ -60,15 +53,11 @@ class DownloadManager(
     val isLocalPhase: Boolean
         get() = downloader.isLocalPhase
 
-    /**
-     * Queue to delay the deletion of a list of episodes until triggered.
-     */
     private val pendingDeleter = DownloadPendingDeleter(context)
 
     val queueState
         get() = downloader.queueState
 
-    // For use by DownloadService only
     fun downloaderStart() = downloader.start()
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 
@@ -79,9 +68,6 @@ class DownloadManager(
     val isDownloaderRunning: Flow<Boolean>
         get() = downloader.isRunningFlow
 
-    /**
-     * Tells the downloader to begin downloads.
-     */
     fun startDownloads() {
         if (DownloadJob.isRunning(context)) {
             downloader.start()
@@ -90,27 +76,15 @@ class DownloadManager(
         }
     }
 
-    /**
-     * Tells the downloader to pause downloads.
-     */
     fun pauseDownloads() {
         downloader.pause()
     }
 
-    /**
-     * Empties the download queue.
-     */
     fun clearQueue() {
         downloader.clearQueue()
         downloader.stop()
     }
 
-    /**
-     * Returns the download from queue if the episode is queued for download
-     * else it will return null which means that the episode is not queued for download
-     *
-     * @param episodeId the episode to check.
-     */
     fun getQueuedDownloadOrNull(episodeId: Long): Download? {
         return queueState.value.find { it.episode.id == episodeId }
     }
@@ -133,23 +107,10 @@ class DownloadManager(
         startDownloads()
     }
 
-    /**
-     * Reorders the download queue.
-     *
-     * @param downloads value to set the download queue to
-     */
     fun reorderQueue(downloads: List<Download>) {
         downloader.updateQueue(downloads)
     }
 
-    /**
-     * Tells the downloader to enqueue the given list of episodes.
-     *
-     * @param anime the anime of the episodes.
-     * @param episodes the list of episodes to enqueue.
-     * @param autoStart whether to start the downloader after enqueuing the episodes.
-     * @param alt whether to use the alternative downloader
-     */
     fun downloadEpisodes(
         anime: Anime,
         episodes: List<Episode>,
@@ -171,11 +132,6 @@ class DownloadManager(
         // <-- AM (FILLERMARK)
     }
 
-    /**
-     * Tells the downloader to enqueue the given list of downloads at the start of the queue.
-     *
-     * @param downloads the list of downloads to enqueue.
-     */
     fun addDownloadsToStartOfQueue(downloads: List<Download>) {
         if (downloads.isEmpty()) return
         queueState.value.toMutableList().apply {
@@ -185,39 +141,44 @@ class DownloadManager(
         if (!DownloadJob.isRunning(context)) startDownloads()
     }
 
-    /**
-     * Builds the page list of a downloaded episode.
-     *
-     * @param source the source of the episode.
-     * @param anime the anime of the episode.
-     * @param episode the downloaded episode.
-     * @return an observable containing the list of pages from the episode.
-     */
     fun buildVideo(source: Source, anime: Anime, episode: Episode): Video {
-        val episodeDir = provider.findEpisodeDir(
+        val seasonNum = AnimeSeasonStore.getSeason(context, anime)
+        val animeTitle = if (source.isLocal()) anime.url else anime.ogTitle
+        val episodeTarget = provider.findEpisodeDir(
             episode.name,
             episode.scanlator,
-            if (source.isLocal()) anime.url else anime.ogTitle,
+            animeTitle,
             source,
             episode.episodeNumber,
+            seasonNum,
         ) ?: throw Exception(context.stringResource(MR.strings.video_list_empty_error))
 
-        val allFiles = if (episodeDir.isFile) {
-            listOf(episodeDir)
-        } else {
-            episodeDir.listFiles().orEmpty().toList()
-        }
+        val videoFile: com.hippo.unifile.UniFile
+        val subtitleTracks: List<eu.kanade.tachiyomi.animesource.model.Track>
 
-        val videoFile = allFiles.firstOrNull {
-            val type = it.type.orEmpty().lowercase()
-            val name = it.name.orEmpty().lowercase()
-            "video" in type || name.endsWith(".mp4") || name.endsWith(".mkv") || name.endsWith(".webm")
-        } ?: throw Exception(context.stringResource(MR.strings.video_list_empty_error))
-
-        val subtitleTracks = if (episodeDir.isFile) {
-            emptyList()
+        if (episodeTarget.isFile) {
+            videoFile = episodeTarget
+            val animeDir = provider.findAnimeDir(animeTitle, source)
+            val baseName = videoFile.nameWithoutExtension.orEmpty()
+            subtitleTracks = if (animeDir != null && baseName.isNotEmpty()) {
+                provider.findEpisodeSubtitleFiles(animeDir, baseName).map {
+                    eu.kanade.tachiyomi.animesource.model.Track(
+                        it.uri.toString(),
+                        it.nameWithoutExtension.orEmpty(),
+                    )
+                }
+            } else {
+                emptyList()
+            }
         } else {
-            allFiles
+            val allFiles = episodeTarget.listFiles().orEmpty().toList()
+            videoFile = allFiles.firstOrNull {
+                val type = it.type.orEmpty().lowercase()
+                val name = it.name.orEmpty().lowercase()
+                "video" in type || name.endsWith(".mp4") || name.endsWith(".mkv") || name.endsWith(".webm")
+            } ?: throw Exception(context.stringResource(MR.strings.video_list_empty_error))
+
+            subtitleTracks = allFiles
                 .filter {
                     val name = it.name.orEmpty().lowercase()
                     name.endsWith(".srt") || name.endsWith(".ass") || name.endsWith(".vtt")
@@ -240,16 +201,6 @@ class DownloadManager(
         return video.copy(initialized = true, subtitleTracks = subtitleTracks)
     }
 
-    /**
-     * Returns true if the episode is downloaded.
-     *
-     * @param episodeName the name of the episode to query.
-     * @param episodeScanlator scanlator of the episode to query
-     * @param animeTitle the title of the anime to query.
-     * @param sourceId the id of the source of the episode.
-     * @param skipCache whether to skip the directory cache and check in the filesystem.
-     * @param episodeNumber the episode number to fallback to if the name was changed
-     */
     fun isEpisodeDownloaded(
         episodeName: String,
         episodeScanlator: String?,
@@ -272,18 +223,10 @@ class DownloadManager(
         )
     }
 
-    /**
-     * Returns the amount of downloaded episodes.
-     */
     fun getDownloadCount(): Int {
         return cache.getTotalDownloadCount()
     }
 
-    /**
-     * Returns the amount of downloaded/local episodes for an anime.
-     *
-     * @param anime the anime to check.
-     */
     fun getDownloadCount(anime: Anime): Int {
         return if (anime.isLocal()) {
             LocalAnimeSourceFileSystem(storageManager).getFilesInAnimeDirectory(anime.url)
@@ -293,18 +236,10 @@ class DownloadManager(
         }
     }
 
-    /**
-     * Returns the size of downloaded episodes.
-     */
     fun getDownloadSize(): Long {
         return cache.getTotalDownloadSize()
     }
 
-    /**
-     * Returns the size of downloaded/local episodes for an anime.
-     *
-     * @param anime the anime to check.
-     */
     fun getDownloadSize(anime: Anime): Long {
         return if (anime.isLocal()) {
             LocalAnimeSourceFileSystem(storageManager).getAnimeDirectory(anime.url)
@@ -322,13 +257,6 @@ class DownloadManager(
         removeFromDownloadQueue(downloads.map { it.episode })
     }
 
-    /**
-     * Deletes the directories of a list of downloaded episodes.
-     *
-     * @param episodes the list of episodes to delete.
-     * @param anime the anime of the episodes.
-     * @param source the source of the episodes.
-     */
     fun deleteEpisodes(episodes: List<Episode>, anime: Anime, source: Source, isManual: Boolean = false) {
         launchIO {
             val filteredEpisodes = if (isManual) episodes else getEpisodesToDelete(episodes, anime)
@@ -342,19 +270,21 @@ class DownloadManager(
                 anime,
                 source,
             )
-            episodeDirs.forEach { it.delete() }
+            episodeDirs.forEach { target ->
+                if (target.isFile && animeDir != null) {
+                    val baseName = target.nameWithoutExtension.orEmpty()
+                    if (baseName.isNotEmpty()) {
+                        provider.findEpisodeSubtitleFiles(animeDir, baseName).forEach { it.delete() }
+                    }
+                }
+                target.delete()
+            }
             cache.removeEpisodes(filteredEpisodes, anime)
 
             if (source.isLocal()) {
                 deleteEpisodes.await(filteredEpisodes.map { it.id })
             }
 
-            // Delete anime directory if empty
-            if (animeDir?.listFiles()?.isEmpty() == true) {
-                deleteAnime(anime, source, removeQueued = false)
-            }
-
-            // KMK -->
             // Clean up sandbox
             val sandboxRoot = context.getExternalFilesDir("downloads")
             if (sandboxRoot != null && sandboxRoot.exists()) {
@@ -363,7 +293,6 @@ class DownloadManager(
                     File(sandboxRoot, episodeDirname).deleteRecursively()
                 }
             }
-            // KMK <--
 
             // Delete anime directory if empty
             if (animeDir?.listFiles()?.isEmpty() == true) {
@@ -372,13 +301,6 @@ class DownloadManager(
         }
     }
 
-    /**
-     * Deletes the directory of a downloaded anime.
-     *
-     * @param anime the anime to delete.
-     * @param source the source of the anime.
-     * @param removeQueued whether to also remove queued downloads.
-     */
     fun deleteAnime(anime: Anime, source: Source, removeQueued: Boolean = true) {
         launchIO {
             if (removeQueued) {
@@ -387,13 +309,11 @@ class DownloadManager(
             provider.findAnimeDir(anime.ogTitle, source)?.delete()
             cache.removeAnime(anime)
 
-            // KMK -->
-            // Clean up sandbox for this anime
             val sandboxRoot = context.getExternalFilesDir("downloads")
             if (sandboxRoot != null && sandboxRoot.exists()) {
                 val animeDirname = provider.getAnimeDirName(anime.ogTitle)
+                File(sandboxRoot, animeDirname).deleteRecursively()
             }
-            // KMK <--
 
             // Delete source directory if empty
             val sourceDir = provider.findSourceDir(source)
@@ -408,19 +328,10 @@ class DownloadManager(
         downloader.removeFromQueue(episodes)
     }
 
-    /**
-     * Adds a list of episodes to be deleted later.
-     *
-     * @param episodes the list of episodes to delete.
-     * @param anime the anime of the episodes.
-     */
     suspend fun enqueueEpisodesToDelete(episodes: List<Episode>, anime: Anime) {
         pendingDeleter.addEpisodes(getEpisodesToDelete(episodes, anime), anime)
     }
 
-    /**
-     * Triggers the execution of the deletion of pending episodes.
-     */
     fun deletePendingEpisodes() {
         val pendingEpisodes = pendingDeleter.getPendingEpisodes()
         for ((anime, episodes) in pendingEpisodes) {
@@ -429,12 +340,6 @@ class DownloadManager(
         }
     }
 
-    /**
-     * Renames source download folder
-     *
-     * @param oldSource the old source.
-     * @param newSource the new source.
-     */
     fun renameSource(oldSource: Source, newSource: Source) {
         val oldFolder = provider.findSourceDir(oldSource) ?: return
         val newName = provider.getSourceDirName(newSource)
@@ -455,19 +360,10 @@ class DownloadManager(
         }
     }
 
-    /**
-     * Renames an already downloaded episode
-     *
-     * @param source the source of the anime.
-     * @param anime the anime of the episode.
-     * @param oldEpisode the existing episode with the old name.
-     * @param newEpisode the target episode with the new name.
-     */
     suspend fun renameEpisode(source: Source, anime: Anime, oldEpisode: Episode, newEpisode: Episode) {
         val oldNames = provider.getValidEpisodeDirNames(oldEpisode.name, oldEpisode.scanlator)
         val animeDir = provider.getAnimeDir(anime.ogTitle, source)
 
-        // Assume there's only 1 version of the episode name formats present
         val oldFolder = oldNames.asSequence()
             .mapNotNull { animeDir.findFile(it) }
             .firstOrNull()
@@ -485,7 +381,6 @@ class DownloadManager(
     }
 
     private suspend fun getEpisodesToDelete(episodes: List<Episode>, anime: Anime): List<Episode> {
-        // Retrieve the categories that are set to exclude from being deleted on read
         val categoriesToExclude =
             downloadPreferences.removeExcludeCategories().get().map(String::toLong)
 
