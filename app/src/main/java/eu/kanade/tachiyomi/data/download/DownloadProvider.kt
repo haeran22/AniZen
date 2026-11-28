@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.download
 import android.content.Context
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.ui.anime.AnimeSeasonStore
 import eu.kanade.tachiyomi.util.size
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import kotlinx.coroutines.sync.Mutex
@@ -20,6 +21,8 @@ import tachiyomi.source.localanime.io.LocalAnimeSourceFileSystem
 import tachiyomi.source.localanime.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.Locale
+import kotlin.math.floor
 
 /**
  * This class is used to provide the directories where the downloads should be saved.
@@ -110,34 +113,107 @@ class DownloadProvider(
     }
 
     /**
-     * Returns the download directory for an episode if it exists.
-     *
-     * @param episodeName the name of the episode to query.
-     * @param episodeScanlator scanlator of the episode to query
-     * @param animeTitle the title of the anime to query.
-     * @param source the source of the episode.
-     * @param episodeNumber the episode number to fallback to if the name was changed
+     * Genera el nombre base estilo Emby: "Nombre del Anime S01E01"
      */
-        fun findEpisodeDir(
+    fun getEmbyEpisodeBaseName(
+        anime: Anime,
+        episode: Episode,
+        seasonOverride: Int? = null,
+    ): String {
+        val seasonNum = (seasonOverride ?: AnimeSeasonStore.getSeason(context, anime)).coerceAtLeast(1)
+        val seasonStr = String.format(Locale.US, "S%02d", seasonNum)
+        val epNum = episode.episodeNumber.toDouble()
+        val epStr = if (epNum >= 0.0) {
+            val whole = floor(epNum).toInt()
+            val frac = epNum - whole
+            if (frac > 0.001) {
+                val decimalPart = String.format(Locale.US, "%.2f", epNum).substringAfter('.').trimEnd('0')
+                String.format(Locale.US, "E%02d.%s", whole, decimalPart)
+            } else {
+                String.format(Locale.US, "E%02d", whole)
+            }
+        } else {
+            sanitizeEpisodeName(episode.name)
+        }
+        val cleanTitle = anime.title.ifBlank { anime.ogTitle }
+        return DiskUtil.buildValidFilename("$cleanTitle $seasonStr$epStr")
+    }
+
+    fun getEmbyEpisodeBaseName(
+        animeTitle: String,
+        episodeNumber: Double,
+        episodeName: String,
+        seasonNumber: Int = 1,
+    ): String {
+        val seasonStr = String.format(Locale.US, "S%02d", seasonNumber.coerceAtLeast(1))
+        val epStr = if (episodeNumber >= 0.0) {
+            val whole = floor(episodeNumber).toInt()
+            val frac = episodeNumber - whole
+            if (frac > 0.001) {
+                val decimalPart = String.format(Locale.US, "%.2f", episodeNumber).substringAfter('.').trimEnd('0')
+                String.format(Locale.US, "E%02d.%s", whole, decimalPart)
+            } else {
+                String.format(Locale.US, "E%02d", whole)
+            }
+        } else {
+            sanitizeEpisodeName(episodeName)
+        }
+        return DiskUtil.buildValidFilename("$animeTitle $seasonStr$epStr")
+    }
+
+    fun findEpisodeSubtitleFiles(animeDir: UniFile, videoBaseName: String): List<UniFile> {
+        val prefix = videoBaseName.lowercase(Locale.US)
+        return animeDir.listFiles().orEmpty()
+            .filter { file ->
+                if (!file.isFile) return@filter false
+                val name = file.name.orEmpty().lowercase(Locale.US)
+                val isSub = name.endsWith(".srt") || name.endsWith(".ass") || name.endsWith(".vtt")
+                isSub && (name.startsWith("$prefix.") || name == "$prefix.srt" || name == "$prefix.ass" || name == "$prefix.vtt")
+            }
+    }
+
+    /**
+     * Returns the download directory or flat file for an episode if it exists.
+     */
+    fun findEpisodeDir(
         episodeName: String,
         episodeScanlator: String?,
         animeTitle: String,
         source: Source,
         episodeNumber: Double = -1.0,
+        seasonNumber: Int = 1,
     ): UniFile? {
-        val animeDir = findAnimeDir(animeTitle, source)
+        val animeDir = findAnimeDir(animeTitle, source) ?: return null
         if (source.isLocal()) {
-            return animeDir?.listFiles().orEmpty().find { it.nameWithoutExtension == episodeName }
+            return animeDir.listFiles().orEmpty().find { it.nameWithoutExtension == episodeName }
         }
 
+        val allFiles = animeDir.listFiles().orEmpty()
+        val videoExts = listOf(".mp4", ".mkv", ".webm", ".avi")
+
+        // 1. Buscar archivo plano estilo Emby: "Nombre SxxExx.mp4/mkv"
+        val embyBase = getEmbyEpisodeBaseName(animeTitle, episodeNumber, episodeName, seasonNumber)
+        val embyFile = allFiles.firstOrNull { file ->
+            file.isFile && videoExts.any { ext -> file.name.equals("$embyBase$ext", ignoreCase = true) }
+        }
+        if (embyFile != null) return embyFile
+
+        // 2. Buscar archivo plano anterior: "Nombre - Episodio.mp4/mkv"
+        val legacyFlatBase = getEpisodeFileBaseName(animeTitle, episodeName)
+        val legacyFlatFile = allFiles.firstOrNull { file ->
+            file.isFile && videoExts.any { ext -> file.name.equals("$legacyFlatBase$ext", ignoreCase = true) }
+        }
+        if (legacyFlatFile != null) return legacyFlatFile
+
+        // 3. Buscar carpeta clásica por episodio
         val exact = getValidEpisodeDirNames(episodeName, episodeScanlator).asSequence()
-            .mapNotNull { animeDir?.findFile(it) }
+            .mapNotNull { animeDir.findFile(it) }
             .firstOrNull { it.hasPlayableVideo() }
         if (exact != null) return exact
 
-        if (episodeNumber >= 0.0 && animeDir != null) {
-            val files = animeDir.listFiles().orEmpty()
-            return files.firstOrNull { file ->
+        // 4. Fallback por coincidencia de número de episodio en el nombre
+        if (episodeNumber >= 0.0) {
+            return allFiles.firstOrNull { file ->
                 if (!file.hasPlayableVideo()) return@firstOrNull false
                 val name = file.name ?: return@firstOrNull false
                 parseEpisodeNumberFromDir(animeTitle, name, episodeScanlator) == episodeNumber
@@ -151,6 +227,8 @@ class DownloadProvider(
             ?: return null to emptyList()
         val allFiles = animeDir.listFiles().orEmpty()
         val filesByName = allFiles.associateBy { it.name }
+        val videoExts = listOf(".mp4", ".mkv", ".webm", ".avi")
+        val seasonNum = AnimeSeasonStore.getSeason(context, anime)
 
         if (source.isLocal()) {
             return animeDir to episodes.mapNotNull { episode ->
@@ -161,9 +239,22 @@ class DownloadProvider(
         }
 
         return animeDir to episodes.flatMap { episode ->
+            // 1. Archivo plano estilo Emby
+            val embyBase = getEmbyEpisodeBaseName(anime, episode, seasonNum)
+            val embyFile = videoExts.firstNotNullOfOrNull { ext -> filesByName["$embyBase$ext"] }
+                ?: allFiles.firstOrNull { f -> f.isFile && videoExts.any { ext -> f.name.equals("$embyBase$ext", ignoreCase = true) } }
+            if (embyFile != null) return@flatMap listOf(embyFile)
+
+            // 2. Archivo plano anterior
+            val legacyBase = getEpisodeFileBaseName(anime.ogTitle, episode.name)
+            val legacyFile = videoExts.firstNotNullOfOrNull { ext -> filesByName["$legacyBase$ext"] }
+            if (legacyFile != null) return@flatMap listOf(legacyFile)
+
+            // 3. Carpeta clásica por episodio
             val exact = getValidEpisodeDirNames(episode.name, episode.scanlator).firstNotNullOfOrNull { filesByName[it] }
             if (exact != null) return@flatMap listOf(exact)
 
+            // 4. Fallback por número
             if (episode.isRecognizedNumber) {
                 listOfNotNull(
                     allFiles.firstOrNull { file ->
@@ -177,11 +268,8 @@ class DownloadProvider(
         }
     }
 
-
     /**
      * Returns the download directory name for a source.
-     *
-     * @param source the source to query.
      */
     fun getSourceDirName(source: Source): String {
         return DiskUtil.buildValidFilename(source.toString())
@@ -189,8 +277,6 @@ class DownloadProvider(
 
     /**
      * Returns the download directory name for an anime.
-     *
-     * @param animeTitle the title of the anime to query.
      */
     fun getAnimeDirName(animeTitle: String): String {
         return DiskUtil.buildValidFilename(animeTitle)
@@ -198,9 +284,6 @@ class DownloadProvider(
 
     /**
      * Returns the episode directory name for an episode.
-     *
-     * @param episodeName the name of the episode to query.
-     * @param episodeScanlator scanlator of the episode to query
      */
     fun getEpisodeDirName(episodeName: String, episodeScanlator: String?): String {
         val newEpisodeName = sanitizeEpisodeName(episodeName)
@@ -216,23 +299,12 @@ class DownloadProvider(
         return DiskUtil.buildValidFilename("$animeTitle - ${sanitizeEpisodeName(episodeName)}")
     }
 
-    /**
-     * Return the new name for the episode (in case it's empty or blank)
-     *
-     * @param episodeName the name of the episode
-     */
     private fun sanitizeEpisodeName(episodeName: String): String {
         return episodeName.ifBlank {
             "Episode"
         }
     }
 
-    /**
-     * Returns the episode directory name for an episode.
-     *
-     * @param episodeName the name of the episode to query.
-     * @param episodeScanlator scanlator of the episode to query
-     */
     fun getOldEpisodeDirName(episodeName: String, episodeScanlator: String?): String {
         return DiskUtil.buildValidFilename(
             when {
@@ -247,12 +319,6 @@ class DownloadProvider(
             oldEpisode.scanlator?.takeIf { it.isNotBlank() } != newEpisode.scanlator?.takeIf { it.isNotBlank() }
     }
 
-    /**
-     * Returns valid downloaded episode directory names.
-     *
-     * @param episodeName the name of the episode to query.
-     * @param episodeScanlator scanlator of the episode to query
-     */
     fun getValidEpisodeDirNames(episodeName: String, episodeScanlator: String?): List<String> {
         val episodeDirName = getEpisodeDirName(episodeName, episodeScanlator)
         val oldEpisodeDirName = getOldEpisodeDirName(episodeName, episodeScanlator)
@@ -260,15 +326,6 @@ class DownloadProvider(
     }
 
     // AM (FILE_SIZE) -->
-    /**
-     * Returns an episode file size in bytes.
-     * Returns null if the episode is not found in expected location
-     *
-     * @param episodeName the name of the episode to query.
-     * @param episodeScanlator scanlator of the episode to query
-     * @param animeTitle the title of the anime
-     * @param source the source of the anime
-     */
     fun getEpisodeFileSize(
         episodeName: String,
         episodeUrl: String?,
