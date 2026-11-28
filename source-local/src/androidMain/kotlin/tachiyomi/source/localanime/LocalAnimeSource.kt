@@ -224,7 +224,7 @@ actual class LocalAnimeSource(
         }
     }
 
-    fun updateAnimeInfo(anime: SAnime) {
+        fun updateAnimeInfo(anime: SAnime) {
         val directory = fileSystem.getAnimeDirectory(anime.url)?.filePath?.let { File(it) }
             ?.takeIf { it.exists() } ?: return
         val existingFileName = directory.listFiles()?.find { it.extension == "json" && it.name != "episodes.json" }?.name
@@ -236,18 +236,20 @@ actual class LocalAnimeSource(
         } else {
             null
         }
-        val cleanGenres = anime.genre
+        val seasonTagRegex = Regex("""(?i)^Temporada\s+\d+$""")
+        val cleanedGenres = anime.genre
             ?.split(", ")
-            ?.filterNot { it.matches(Regex("^Temporada\s+\d+$", RegexOption.IGNORE_CASE)) }
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() && !seasonTagRegex.matches(it) }
             ?.takeIf { it.isNotEmpty() }
         val details = AnimeDetails(
             title = anime.title,
             author = anime.author,
             artist = anime.artist,
             description = anime.description,
-            genre = cleanGenres,
+            genre = cleanedGenres,
             status = anime.status,
-            season = anime.season_number?.toInt()?.takeIf { it > 0 } ?: existingSeason,
+            season = existingSeason,
         )
         file.outputStream().use {
             json.encodeToStream(details, it)
@@ -294,10 +296,11 @@ actual class LocalAnimeSource(
                 }
             }
 
-        if (resolvedSeason != null && resolvedSeason!! > 0) {
+              if (resolvedSeason != null && resolvedSeason!! > 0) {
             val seasonTag = String.format(Locale.US, "Temporada %02d", resolvedSeason)
             val currentGenres = anime.genre?.split(", ")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-            if (currentGenres.none { it.equals(seasonTag, ignoreCase = true) || it.matches(Regex("^Temporada\s+\d+$", RegexOption.IGNORE_CASE)) }) {
+            val seasonRegex = Regex("""^Temporada\s+\d+$""", RegexOption.IGNORE_CASE)
+            if (currentGenres.none { it.equals(seasonTag, ignoreCase = true) || seasonRegex.matches(it) }) {
                 anime.genre = (listOf(seasonTag) + currentGenres).joinToString()
             }
         }
