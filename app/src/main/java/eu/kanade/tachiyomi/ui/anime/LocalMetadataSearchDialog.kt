@@ -58,7 +58,7 @@ private val DETECT_SEASON_REGEX = Regex("(?i)(?:^|\\b|\\s|\\[|_)(?:s|season\\s*|
 fun LocalMetadataSearchDialog(
     anime: Anime,
     onDismissRequest: () -> Unit,
-    onApplyMetadata: (
+      onApplyMetadata: (
         title: String,
         author: String,
         artist: String,
@@ -66,6 +66,7 @@ fun LocalMetadataSearchDialog(
         genres: List<String>,
         status: Int,
         coverSaved: Boolean,
+        season: Int,
     ) -> Unit,
 ) {
     val context = LocalContext.current
