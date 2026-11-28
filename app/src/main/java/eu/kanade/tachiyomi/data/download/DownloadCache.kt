@@ -152,18 +152,35 @@ class DownloadCache(
             val animeDir = sourceDir.animeDirs[provider.getAnimeDirName(animeTitle)]
             if (animeDir != null) {
                 // ANZ -->
-                           val snapshot = synchronized(animeDir) { animeDir.episodeDirs.toSet() }
-                val matched = provider.getEpisodeFileBaseName(animeTitle, episodeName) in snapshot ||
+                val snapshot = synchronized(animeDir) { animeDir.episodeDirs.toSet() }
+                val embyPrefix = if (episodeNumber >= 0.0) {
+                    val whole = kotlin.math.floor(episodeNumber).toInt()
+                    val epTag = String.format(java.util.Locale.US, "E%02d", whole)
+                    "${provider.getAnimeDirName(animeTitle)} S" to epTag
+                } else {
+                    null
+                }
+
+                val matched = (
+                    embyPrefix != null && snapshot.any { entry ->
+                        entry.startsWith(embyPrefix.first, ignoreCase = true) &&
+                            entry.contains(embyPrefix.second, ignoreCase = true)
+                    }
+                    ) ||
+                    provider.getEpisodeFileBaseName(animeTitle, episodeName) in snapshot ||
                     provider.getValidEpisodeDirNames(
                         episodeName,
                         episodeScanlator,
                     ).any { it in snapshot }
                 if (matched) return true
 
-
                 if (episodeNumber >= 0.0) {
                     return snapshot.any { dirName ->
-                        parseEpisodeNumberFromDir(animeTitle, dirName, episodeScanlator) == episodeNumber
+                        if (Regex("""(?i)S\d+E\d+""").containsMatchIn(dirName)) {
+                            false
+                        } else {
+                            parseEpisodeNumberFromDir(animeTitle, dirName, episodeScanlator) == episodeNumber
+                        }
                     }
                 }
                 // ANZ <--
@@ -281,7 +298,9 @@ class DownloadCache(
             // Save the episode directory
             // ANZ -->
             synchronized(animeDir) {
-                animeDir.episodeDirs += episodeDirName
+                animeDir.episodeDirs += episodeDirName.substringBeforeLast('.')
+                    .takeIf { episodeDirName.endsWith(".mp4", true) || episodeDirName.endsWith(".mkv", true) || episodeDirName.endsWith(".webm", true) }
+                    ?: episodeDirName
             }
             // ANZ <--
         }
@@ -300,7 +319,11 @@ class DownloadCache(
             val sourceDir = rootDownloadsDir.sourceDirs[anime.source] ?: return
             val animeDir = sourceDir.animeDirs[provider.getAnimeDirName(anime.ogTitle)] ?: return
             // ANZ -->
-            val names = provider.getValidEpisodeDirNames(episode.name, episode.scanlator)
+            val names = provider.getValidEpisodeDirNames(episode.name, episode.scanlator) +
+                listOf(
+                    provider.getEmbyEpisodeBaseName(anime, episode),
+                    provider.getEpisodeFileBaseName(anime.ogTitle, episode.name),
+                )
             synchronized(animeDir) {
                 names.forEach {
                     if (it in animeDir.episodeDirs) {
@@ -327,7 +350,12 @@ class DownloadCache(
             // ANZ -->
             synchronized(animeDir) {
                 episodes.forEach { episode ->
-                    provider.getValidEpisodeDirNames(episode.name, episode.scanlator).forEach {
+                    val names = provider.getValidEpisodeDirNames(episode.name, episode.scanlator) +
+                        listOf(
+                            provider.getEmbyEpisodeBaseName(anime, episode),
+                            provider.getEpisodeFileBaseName(anime.ogTitle, episode.name),
+                        )
+                    names.forEach {
                         if (it in animeDir.episodeDirs) {
                             animeDir.episodeDirs -= it
                         }
