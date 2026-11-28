@@ -134,7 +134,7 @@ class Downloader(
     }
 
     private fun calculateDynamicConcurrency(host: String): Int {
-        if (host.contains("animepahe") || host.contains("sibnet") || host.contains("video.sibnet")) return 1 // Adaptive: Hosters failing with multi-threading
+        if (host.contains("animepahe") || host.contains("sibnet") || host.contains("video.sibnet")) return 1
 
         val userThreads = preferences.downloadThreads().get().coerceAtLeast(1)
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
@@ -144,7 +144,6 @@ class Downloader(
     fun start(): Boolean {
         if (isRunning || queueState.value.isEmpty()) return false
 
-        // Resume paused or interrupted downloads by marking them as QUEUE
         _queueState.update {
             it.forEach { download ->
                 if (download.status == Download.State.PAUSED ||
@@ -162,13 +161,11 @@ class Downloader(
         _isRunningFlow.value = true
         DownloadJob.start(context)
         downloaderJob = scope.launch {
-            // Dynamic Queue Processing
             while (isRunning) {
                 // ANZ -->
-                val maxConcurrencyPerSource = preferences.concurrentDownloads().get().coerceAtLeast(1) // ANZ
+                val maxConcurrencyPerSource = preferences.concurrentDownloads().get().coerceAtLeast(1)
                 val maxGlobalConcurrency = (maxConcurrencyPerSource * 4).coerceIn(4, 16)
 
-                // Clean up completed jobs
                 activeDownloads.entries.removeIf { !it.value.isActive }
 
                 if (activeDownloads.size >= maxGlobalConcurrency) {
@@ -176,7 +173,6 @@ class Downloader(
                     continue
                 }
 
-                // Per-Source Concurrency: Different extensions download concurrently without waiting for each other
                 val download = queueState.value.firstOrNull { candidate ->
                     if (candidate.status != Download.State.QUEUE || activeDownloads.containsKey(candidate.episode.id)) {
                         false
@@ -221,7 +217,7 @@ class Downloader(
                 }
                 activeDownloads[download.episode.id] = job
 
-                delay(100) // Cooling period to prevent CPU spikes on rapid failures
+                delay(100)
             }
 
             _isRunningFlow.value = false
@@ -432,7 +428,6 @@ class Downloader(
             try {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
 
-                // Fast-Fail: Check internet before each retry
                 if (!isNetworkConnected()) {
                     throw IOException("No internet connection")
                 }
@@ -441,7 +436,6 @@ class Downloader(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
 
-                // FATAL ERROR CHECK: Do not retry dead/forbidden links
                 if (e is HttpException) {
                     val code = e.code
                     if (code == 401 || code == 403 || code == 404 || code == 410) {
@@ -450,7 +444,6 @@ class Downloader(
                     }
                 }
 
-                // Exponential Backoff with Jitter
                 val jitter = Random.nextLong(0, 500)
                 val backoff = (currentDelay * factor).toLong().coerceAtMost(maxDelay)
                 delay(backoff + jitter)
@@ -467,12 +460,10 @@ class Downloader(
                 val sandboxRoot = context.getExternalFilesDir("downloads") ?: return@launchIO
                 if (!sandboxRoot.exists()) return@launchIO
 
-                // Map the valid, active download directory names
                 val expectedDirs = activeDownloads.map {
                     provider.getEpisodeDirName(it.episode.name, it.episode.scanlator)
                 }.toSet()
 
-                // Sweep the sandbox directory
                 sandboxRoot.listFiles()?.forEach { file ->
                     if (file.isDirectory && file.name !in expectedDirs) {
                         logcat(LogPriority.INFO) { "Janitor Protocol: Deleting orphaned sandbox directory: ${file.name}" }
@@ -489,11 +480,9 @@ class Downloader(
         return when {
             video.videoUrl.startsWith("magnet") || video.videoUrl.endsWith(".torrent") -> "Torrent"
             // ANZ -->
-            // Multi-track streams (separate video and audio tracks) must use DASH/FFmpeg muxing
             video.audioTracks.isNotEmpty() -> "DASH"
             // ANZ <--
             video.videoUrl.contains("m3u8", ignoreCase = true) ||
-                // Hanime's signed HLS endpoint is extensionless: /hls/{id}/{token}
                 video.videoUrl.contains("/hls/", ignoreCase = true) ||
                 video.videoUrl.contains("/oppai/") ||
                 video.videoUrl.contains("/proxy/oppai/") -> "HLS"
@@ -516,38 +505,20 @@ class Downloader(
             throw IOException("Failed to create sandbox directory: ${sandboxDir.absolutePath}")
         }
 
-        // Prepare Destination Directory (Atomic _tmp approach) early to allow direct merging
-        val tmpEpisodeDirname = episodeDirname + TMP_DIR_SUFFIX
-        val destDir = animeDir.findFile(tmpEpisodeDirname)
-            ?: animeDir.createDirectory(tmpEpisodeDirname)
-            ?: throw IOException("Could not create temporary episode directory: $tmpEpisodeDirname")
-
         val videoFilename = DiskUtil.buildValidFilename(download.episode.name)
 
         notifier.onProgressChange(download)
         try {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
 
-            // ANZ -->
-            val finalExt = if (download.video?.videoUrl?.contains(".mp4") == true && download.engineType != "DASH") "mp4" else "mkv"
-            // ANZ <--
             val mergedFile = File(sandboxDir, "$videoFilename.tmp")
 
-                       // RECOVERY: Handle interrupted FINALIZING state
+            // RECOVERY: Handle interrupted FINALIZING state
             if (previousState == Download.State.FINALIZING && mergedFile.exists()) {
                 val recoveredFile = UniFile.fromFile(mergedFile)
                     ?: throw IOException("Recovered merge file is no longer accessible: ${mergedFile.absolutePath}")
                 finalizeDownload(download, recoveredFile, animeDir, episodeDirname)
                 return
-            }
-
-            // RECOVERY: Handle interrupted MERGING state
-            // If .part files exist in sandbox, the destination file is likely corrupted/incomplete
-            val hasSandboxParts = sandboxDir.listFiles()?.any { it.name.contains(".part") } == true
-            if (previousState == Download.State.MERGING && hasSandboxParts) {
-                logcat(LogPriority.WARN) { "Recovery: Interrupted merge detected for ${download.episode.name}. Cleaning destination." }
-                destDir.findFile("$videoFilename.$finalExt")?.delete()
-                destDir.findFile("$videoFilename.ts")?.delete()
             }
 
             download.status = Download.State.DOWNLOADING
@@ -588,14 +559,10 @@ class Downloader(
 
                 val effectiveVideo = download.video ?: video
 
-                // Recompute after every resolution. A restored/retried download may retain an
-                // engine selected for an old URL (for example, Normal before a Hanime HLS URL).
                 download.engineType = detectEngineType(effectiveVideo)
 
-                // Check again for cancellation after slow network call
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
 
-                // Download soft subtitles EARLY and make them NON-FATAL
                 try {
                     downloadSubtitles(effectiveVideo, sandboxDir, videoFilename)
                 } catch (e: Exception) {
@@ -607,7 +574,7 @@ class Downloader(
                     if (success) return else throw Exception("Could not open external downloader")
                 }
 
-                               val videoFile = try {
+                val videoFile = try {
                     when (download.engineType) {
                         "Torrent" -> torrentDownload(download, sandboxDir, videoFilename)
                         "HLS" -> nativeHlsDownload(download, sandboxDir, videoFilename)
@@ -628,9 +595,6 @@ class Downloader(
                 }
 
                 // ANZ -->
-                // Mux the subtitle sidecars into the finished file so an episode stays a single
-                // self-contained video. Best effort by design: when there is nothing to mux, or
-                // when FFmpeg refuses the remux, the plain file is finalized with its sidecars.
                 val remuxed = try {
                     remuxSidecars(download, videoFile, sandboxDir, videoFilename)
                 } catch (e: CancellationException) {
@@ -640,30 +604,29 @@ class Downloader(
                     null
                 }
 
-             finalizeDownload(
-                 download = download,
-                 videoFile = remuxed?.file ?: videoFile,
-                 publicDir = destDir,
-                 filename = episodeDirname,
-                 overrideExt = remuxed?.extension,
-             )
-
+                // Guardado plano directo en animeDir con nombre estilo Emby: "Anime S01E01.mp4/mkv"
+                finalizeDownload(
+                    download = download,
+                    videoFile = remuxed?.file ?: videoFile,
+                    publicDir = animeDir,
+                    filename = episodeDirname,
+                    overrideExt = remuxed?.extension,
+                )
                 // ANZ <--
             } finally {
                 downloadHttpServer?.stop()
             }
-            } catch (e: Exception) {
-         logcat(LogPriority.ERROR, e) { "Download failed" }
-         if (e !is CancellationException) {
-             if (e.message?.contains("403") == true || e.message?.contains("410") == true) {
-                 download.video = null
-             }
-             download.status = Download.State.ERROR
-             notifyProgress(download)
-             notifier.onError(e.message)
-         }
-     }
-
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Download failed" }
+            if (e !is CancellationException) {
+                if (e.message?.contains("403") == true || e.message?.contains("410") == true) {
+                    download.video = null
+                }
+                download.status = Download.State.ERROR
+                notifyProgress(download)
+                notifier.onError(e.message)
+            }
+        }
     }
 
     private fun checkFreeSpace(dir: File, requiredSize: Long) {
@@ -730,15 +693,6 @@ class Downloader(
     }
 
     // ANZ -->
-    /**
-     * Muxes the subtitle sidecars of [download] into the finished video, so the episode stays a
-     * single self-contained file.
-     *
-     * Sidecars are deliberately kept separate until this point: a subtitle that is unreachable,
-     * malformed or blocked by the hoster must never fail an episode whose video is already on
-     * disk. The remux only reads and writes local files, and returns `null` on any problem so the
-     * caller finalizes the plain video file with its sidecars, exactly like before.
-     */
     private suspend fun remuxSidecars(
         download: Download,
         videoFile: UniFile,
@@ -768,9 +722,6 @@ class Downloader(
         download.activeThreads = 0
         notifyProgress(download)
 
-        // Matroska can technically store WebVTT (S_TEXT/WEBVTT), but Android players routinely
-        // ignore that codec, so VTT is always converted: ASS keeps the styling, SubRip is the
-        // fallback used when a cue cannot be converted.
         val codecs = if (subtitles.any { it.needsConversion }) listOf("ass", "srt") else listOf("copy")
         var result: RemuxResult? = null
         for (codec in codecs) {
@@ -798,26 +749,20 @@ class Downloader(
         subtitles: List<SidecarSubtitle>,
     ): RemuxResult? {
         val muxed = File(sandboxDir, "$videoFilename.mkv")
-        // The DASH engine already produces that exact path; renaming onto it is atomic, so the
-        // file is only deleted first when it is a different artifact.
         if (muxed.absolutePath != source.absolutePath) muxed.delete()
         if (!output.renameTo(muxed)) {
             output.copyTo(muxed, overwrite = true)
             output.delete()
         }
-        // ANZ -->
-        // Delete original un-muxed source video if it was a different file to prevent storage leakage
         if (source.absolutePath != muxed.absolutePath) {
             source.delete()
         }
-        // Clean up all subtitle sidecars in the sandbox so none linger as duplicates
         sandboxDir.listFiles()?.forEach { file ->
             val ext = file.extension.lowercase()
             if (file.name.startsWith("$videoFilename.") && ext in SIDECAR_SUBTITLE_EXTENSIONS) {
                 file.delete()
             }
         }
-        // ANZ <--
         download.progress = FULL_PROGRESS
         notifyProgress(download)
         return UniFile.fromFile(muxed)?.let { RemuxResult(it, "mkv") }
@@ -860,15 +805,13 @@ class Downloader(
             )
             continuation.invokeOnCancellation {
                 session.cancel()
-                // ANZ -->
                 output.delete()
-                // ANZ <--
             }
         }
     }
     // ANZ <--
 
-     private suspend fun finalizeDownload(
+    private suspend fun finalizeDownload(
         download: Download,
         videoFile: UniFile,
         publicDir: UniFile,
@@ -879,7 +822,8 @@ class Downloader(
         download.progress = 0
         notifyProgress(download)
 
-        val baseTitle = DiskUtil.buildValidFilename("${download.anime.ogTitle} - ${download.episode.name}")
+        // Nombre plano estilo Emby: "Nombre del Anime S01E01"
+        val baseTitle = provider.getEmbyEpisodeBaseName(download.anime, download.episode)
         val finalExt = overrideExt ?: if (
             download.video?.videoUrl?.contains(".mp4") == true &&
             download.engineType != "DASH"
@@ -925,7 +869,8 @@ class Downloader(
             }
         }
 
-        // Copy sidecar subtitles (if not remuxed) inside the episode directory
+        // Copiar subtítulos externos planos directamente en la carpeta raíz del anime:
+        // "Nombre del Anime S01E01.es.srt"
         val videoFilename = DiskUtil.buildValidFilename(download.episode.name)
         val sandboxDir = getLocalFile(videoFile)?.parentFile ?: File(context.getExternalFilesDir("downloads"), filename)
         sandboxDir.listFiles()?.forEach { file ->
@@ -937,7 +882,9 @@ class Downloader(
                 !file.name.endsWith(".tmp")
             ) {
                 val subSuffix = file.name.removePrefix(videoFilename)
-                val subFile = publicDir.createFile("$baseTitle$subSuffix")
+                val targetSubName = "$baseTitle$subSuffix"
+                publicDir.findFile(targetSubName)?.delete()
+                val subFile = publicDir.createFile(targetSubName)
                 if (subFile != null) {
                     file.inputStream().use { input ->
                         subFile.openOutputStream().use { output ->
@@ -948,12 +895,7 @@ class Downloader(
             }
         }
 
-        // Rename temporary episode folder (Episode_tmp -> Episode)
         val animeDir = provider.getAnimeDir(download.anime.ogTitle, download.source)
-        animeDir.findFile(filename)?.delete()
-        if (!publicDir.renameTo(filename)) {
-            logcat(LogPriority.WARN) { "Could not rename temp directory ${publicDir.name} to $filename" }
-        }
 
         if (isLocalFile(videoFile)) {
             getLocalFile(videoFile)?.parentFile?.deleteRecursively()
@@ -966,10 +908,8 @@ class Downloader(
         store.remove(download)
         notifier.dismissProgress(download)
 
-        cache.addEpisode(filename, animeDir, download.anime)
-
+        cache.addEpisode(finalName, animeDir, download.anime)
     }
-
 
     private suspend fun copyUniFile(source: UniFile, dest: UniFile, download: Download) {
         source.openInputStream().use { input ->
@@ -1002,7 +942,6 @@ class Downloader(
         if (builder.get("User-Agent") == null) {
             builder.add("User-Agent", networkHelper.defaultUserAgentProvider())
         }
-        // PRO-LEVEL: Strip internal security headers that break cross-origin CDN requests
         builder.removeAll("Sec-Fetch-Dest")
         builder.removeAll("Sec-Fetch-Mode")
         builder.removeAll("Sec-Fetch-Site")
@@ -1010,30 +949,21 @@ class Downloader(
         builder.removeAll("X-Requested-With")
         return builder.build()
     }
-
     private suspend fun internalDownload(download: Download, sandboxDir: File, filename: String): UniFile {
         val video = download.video!!
 
-        // Scheme Validation: this engine fetches over OkHttp, so only http(s) is usable. A local
-        // URI here means the video resolved to an existing download instead of the source's stream.
         if (!video.videoUrl.startsWith("http", ignoreCase = true)) {
             throw IllegalArgumentException(
                 "Cannot download from non-HTTP URL (scheme: ${video.videoUrl.substringBefore(":")})",
             )
         }
 
-        // Torrent streams only start producing headers/data once the swarm connects, which
-        // regularly takes longer than the default 30s read / 120s call timeouts — that is
-        // normal torrent behaviour, not a failure. Use the patient torrent client and a
-        // single connection, and skip the size probe (the stream endpoint does not expose
-        // a meaningful Content-Length up front either).
         val isTorrentStream = TorrentServerUtils.isTorrentServerUrl(video.videoUrl)
         val client = if (isTorrentStream) networkHelper.torrentClient else networkHelper.downloadClient
         val host = Uri.parse(video.videoUrl).host ?: ""
         val threadCount = if (isTorrentStream) 1 else calculateDynamicConcurrency(host)
         val headers = getHeaders(video)
 
-        // Instant Startup: Use cached size if available, otherwise probe in parallel
         var size = download.totalSize
         if (size <= 0 && !isTorrentStream) {
             try {
@@ -1044,7 +974,6 @@ class Downloader(
                 logcat(LogPriority.DEBUG) { "HEAD request failed: ${e.message}" }
             }
 
-            // Pro-Active: Fallback to partial GET if HEAD failed (Sibnet/sensitive hoster support)
             if (size <= 0) {
                 try {
                     client.newCall(Request.Builder().url(video.videoUrl).headers(headers).header("Range", "bytes=0-0").build()).execute().use { res ->
@@ -1052,7 +981,6 @@ class Downloader(
                         size = if (contentRange != null) {
                             contentRange.substringAfterLast("/").toLongOrNull() ?: -1L
                         } else {
-                            // If server returned 200 OK instead of 206 Partial Content
                             res.header("Content-Length")?.toLong() ?: -1L
                         }
                     }
@@ -1068,7 +996,6 @@ class Downloader(
 
         download.activeThreads = threadCount
 
-        val finalExt = if (download.video?.videoUrl?.contains(".mp4") == true) "mp4" else "mkv"
         val finalFile = File(sandboxDir, "$filename.tmp")
         val downloadedBytes = LongAdder()
 
@@ -1089,7 +1016,6 @@ class Downloader(
                             val start = i * partSize + localDownloaded
                             val end = if (i == threadCount - 1) size - 1 else (i + 1) * partSize - 1
 
-                            // Server-Side Safety: Skip if part is already finished
                             if (start > end) {
                                 download.partProgress[i] = 1f
                                 return@retry
@@ -1143,7 +1069,6 @@ class Downloader(
             }
             return UniFile.fromFile(finalFile)!!
         } else {
-            // Robust Single-Threaded/Unknown Size Downloader
             download.partProgress.clear()
             retry {
                 val start = if (finalFile.exists()) finalFile.length() else 0L
@@ -1155,7 +1080,6 @@ class Downloader(
                 client.newCall(reqBuilder.build()).execute().use { res ->
                     if (!res.isSuccessful) throw IOException("Unexpected code $res")
 
-                    // Handle 200 OK when 206 was requested (server doesn't support Range)
                     val isResuming = start > 0 && res.code == 206
                     val append = isResuming
                     val actualStart = if (isResuming) start else 0L
@@ -1191,8 +1115,8 @@ class Downloader(
             }
             return UniFile.fromFile(finalFile)!!
         }
-    }    
-    
+    }
+
     private suspend fun anikkuFallbackDownload(
         download: Download,
         video: Video,
@@ -1205,9 +1129,7 @@ class Downloader(
         val baseClient = (download.source as? HttpSource)?.client
         val sourceName = download.source?.name.orEmpty().lowercase()
         val httpClient = when {
-            // Anizone sin el rate-limiter de la extensión (descarga en ~9 seg)
             "anizone" in sourceName -> networkHelper.downloadClient
-            // TioAnime / Voe con sus cookies/sesión pero usando el dispatcher sin límite de 64 hilos
             baseClient != null -> baseClient.newBuilder()
                 .dispatcher(networkHelper.downloadClient.dispatcher)
                 .build()
@@ -1234,7 +1156,7 @@ class Downloader(
             return baseUri.resolve(relativeOrFull).toString()
         }
 
-              val discoveredMasterAudios = mutableListOf<Pair<String, String>>()
+        val discoveredMasterAudios = mutableListOf<Pair<String, String>>()
         val totalDownloadedBytes = java.util.concurrent.atomic.LongAdder()
         val audioSegsTotal = java.util.concurrent.atomic.AtomicInteger(0)
         val audioSegsDone = java.util.concurrent.atomic.AtomicInteger(0)
@@ -1402,12 +1324,10 @@ class Downloader(
         notifier.onProgressChange(download)
 
         try {
-            // 1. Descargar video principal (0% -> 80%)
             val localVideoInput = downloadStreamToLocal(video.videoUrl, "video", isVideo = true)
             download.progress = 80
             notifier.onProgressChange(download)
 
-            // 2. Descargar pistas de audio separadas en paralelo (80% -> 95%)
             val audiosToFetch = if (video.audioTracks.any { it.url.isNotBlank() }) {
                 video.audioTracks.filter { it.url.isNotBlank() }.map { it.lang to it.url }
             } else {
@@ -1429,7 +1349,6 @@ class Downloader(
             download.progress = 95
             notifier.onProgressChange(download)
 
-            // 3. Descargar subtítulos externos a archivos locales (95% -> 97%)
             val validSubtitles = video.subtitleTracks.filter { it.url.isNotBlank() }
             val localSubFiles = validSubtitles.mapIndexedNotNull { idx, track ->
                 try {
@@ -1454,7 +1373,6 @@ class Downloader(
             download.progress = 97
             notifier.onProgressChange(download)
 
-                    // 4. Construir entradas y mapeos para FFmpeg (0 = video, 1..N = audios, N+1..M = subtítulos)
             val audioInputs = localAudioInputs.joinToString(" ") { (_, path) ->
                 "-allowed_extensions ALL -protocol_whitelist file,crypto -i \"$path\""
             }
@@ -1491,7 +1409,6 @@ class Downloader(
                 subtitleMetadata,
                 "\"${outFile.absolutePath}\" -y",
             ).filter(String::isNotBlank).joinToString(" ")
-
 
             val args = com.arthenica.ffmpegkit.FFmpegKitConfig.parseArguments(command)
 
@@ -1534,10 +1451,7 @@ class Downloader(
         }
     }
 
-
-
-
-     private suspend fun nativeHlsDownload(
+    private suspend fun nativeHlsDownload(
         download: Download,
         sandboxDir: File,
         filename: String,
@@ -1554,7 +1468,6 @@ class Downloader(
         var playlistUrl = video.videoUrl
         var lines: List<String>
 
-        // RECURSIVE RESOLUTION: Handle Master Playlists by picking the first variant
         while (true) {
             val playlistRes = client.newCall(Request.Builder().url(playlistUrl).headers(headers).build()).execute()
             if (!playlistRes.isSuccessful) throw IOException("Failed to fetch playlist: ${playlistRes.code}")
@@ -1581,7 +1494,6 @@ class Downloader(
         var encryptionKeyUrl: String? = null
         var mediaSequence = 0
 
-        // Extract correct Media Sequence and AES Key
         for (line in lines) {
             if (line.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
                 mediaSequence = line.substringAfter(":").toIntOrNull() ?: 0
@@ -1608,9 +1520,7 @@ class Downloader(
 
         val downloadedCount = java.util.concurrent.atomic.LongAdder()
         val downloadedBytes = java.util.concurrent.atomic.LongAdder()
-        // ANZ -->
-        val segmentIndex = java.util.concurrent.atomic.AtomicInteger(0) // ANZ: lock-free O(1) segment dispatch
-        // ANZ <--
+        val segmentIndex = java.util.concurrent.atomic.AtomicInteger(0)
         var lastUpdate = System.currentTimeMillis()
 
         val host = Uri.parse(video.videoUrl).host ?: ""
@@ -1620,31 +1530,23 @@ class Downloader(
         coroutineScope {
             repeat(threadCount) {
                 launch {
-                    // ANZ -->
-                    // Reuse Cipher instance per worker thread to avoid 1500x Cipher.getInstance reflection
-                                        val workerCipher = if (secretKey != null) javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding") else null
-                    // ANZ <--
+                    val workerCipher = if (secretKey != null) javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding") else null
                     while (isActive) {
                         if (download.status == Download.State.PAUSED) break
-                        // ANZ -->
                         val segIdx = segmentIndex.getAndIncrement()
                         if (segIdx >= segments.size) break
                         val segUrl = segments[segIdx]
                         val segmentFile = File(sandboxDir, "seg_$segIdx.part")
-                        // ANZ <--
 
                         if (segmentFile.exists() && segmentFile.length() > 0) {
                             downloadedCount.increment()
                             downloadedBytes.add(segmentFile.length())
-                            // ANZ -->
                             download.segmentProgress[segIdx] = true
-                            // ANZ <--
                             continue
                         }
 
                         var useFallbackHeaders = false
                         retry(times = 5) {
-                            // ANZ -->
                             val reqHeaders = if (useFallbackHeaders) fallbackHeaders else headers
                             client.newCall(Request.Builder().url(segUrl).headers(reqHeaders).build()).execute().use { res ->
                                 if (res.code == 429 || res.code == 403) {
@@ -1658,14 +1560,12 @@ class Downloader(
 
                                 coroutineContext.ensureActive()
 
-                                // THREAD-SAFE AES DECRYPTION WITH REUSED WORKER CIPHER
                                 workerCipher?.let { cipher ->
                                     val seqNum = mediaSequence + segIdx
                                     val ivBytes = java.nio.ByteBuffer.allocate(16).putLong(8, seqNum.toLong()).array()
                                     cipher.init(javax.crypto.Cipher.DECRYPT_MODE, secretKey, javax.crypto.spec.IvParameterSpec(ivBytes))
                                     data = cipher.doFinal(data)
                                 }
-                                // ANZ <--
 
                                 java.io.FileOutputStream(segmentFile).use { it.write(data) }
                                 downloadedCount.increment()
@@ -1673,11 +1573,7 @@ class Downloader(
 
                                 val currentCount = downloadedCount.sum().toInt()
                                 download.downloadedSegments = currentCount
-
-                                // NEW: Mark this exact segment as complete for the UI's secondary progress bar
-                                // ANZ -->
                                 download.segmentProgress[segIdx] = true
-                                // ANZ <--
 
                                 val now = System.currentTimeMillis()
                                 if (now - lastUpdate > 1000 || currentCount == segments.size) {
@@ -1692,7 +1588,6 @@ class Downloader(
                 }
             }
         }
-
 
         download.status = if (secretKey != null) Download.State.DECRYPTING else Download.State.MERGING
         download.progress = 0
@@ -1726,14 +1621,8 @@ class Downloader(
 
         try {
             val intent = Intent(Intent.ACTION_VIEW)
-            val animeTitle = download.anime.title
-            val episodeName = download.episode.name
-            val filename = DiskUtil.buildValidFilename("$animeTitle - $episodeName") + ".mp4"
-
-            // Preserve the external downloader's per-episode target directory. The download cache
-            // now ignores this directory until it actually contains a video file.
-            val episodeDir = animeDir.createDirectory(episodeDirname)
-            val dirPath = episodeDir?.filePath ?: animeDir.filePath
+            val filename = provider.getEmbyEpisodeBaseName(download.anime, download.episode) + ".mp4"
+            val dirPath = animeDir.filePath
 
             withUIContext {
                 if (dirPath != null) {
@@ -1795,12 +1684,12 @@ class Downloader(
                     }
 
                     intent.apply {
-                        putExtra("title", "${download.anime.title} - ${download.episode.name}")
+                        putExtra("title", filename.substringBeforeLast('.'))
                         putExtra("filename", filename)
                         putExtra("extra_filename", filename)
                         if (dirPath != null) {
-                            putExtra("extra_path", dirPath) // fallback 1DM
-                            putExtra("com.dv.get.ext_dir", dirPath) // fallback ADM
+                            putExtra("extra_path", dirPath)
+                            putExtra("com.dv.get.ext_dir", dirPath)
                         }
                     }
                 }
@@ -1811,10 +1700,8 @@ class Downloader(
             val pm = context.packageManager
             if (packageName.isNotBlank() && packageName != "None" && isPackageInstalled(packageName)) {
                 intent.setPackage(packageName)
-                // Attempt to find the specific downloader activity to bypass the 'Open With' dialog
                 val resolveInfo = pm.queryIntentActivities(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
                 if (resolveInfo.isNotEmpty()) {
-                    // Optimized for 1DM+: Look for Editor or Add activity first to avoid browser-only components
                     val bestMatch = resolveInfo.find { it.activityInfo.name.contains("Editor", ignoreCase = true) }
                         ?: resolveInfo.find { it.activityInfo.name.contains("Add", ignoreCase = true) }
                         ?: resolveInfo.find { it.activityInfo.name.contains("Download", ignoreCase = true) }
@@ -1826,21 +1713,18 @@ class Downloader(
             try {
                 context.startActivity(intent)
             } catch (e: Exception) {
-                // Fallback to chooser if direct launch fails or component is invalid
                 intent.component = null
                 val chooser = Intent.createChooser(intent, "Download with...")
                 chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(chooser)
             }
 
-            // A successful intent handoff is not a completed Anizen download. The external app has
-            // only accepted the request, so do not show a downloaded checkmark or cache an empty dir.
             download.status = Download.State.NOT_DOWNLOADED
             _queueState.update { it - download }
             store.remove(download)
             notifier.dismissProgress(download)
 
-            delay(1500) // Give external downloader time to register intent and prevent dropping multiple downloads
+            delay(1500)
             return true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to launch external downloader: ${e.message}" }
@@ -1857,9 +1741,7 @@ class Downloader(
         val totalMergeSize = if (totalSizeOverride > 0) totalSizeOverride else partFiles.sumOf { it.length() }
         var mergedBytes = 0L
         var lastUpdate = System.currentTimeMillis()
-        // ANZ -->
         var fallbackBuffer: java.nio.ByteBuffer? = null
-        // ANZ <--
 
         partFiles.forEach { partFile ->
             if (partFile.exists()) {
@@ -1873,16 +1755,11 @@ class Downloader(
                         coroutineContext.ensureActive()
                         val toTransfer = Math.min(remaining, 4L * 1024 * 1024)
 
-                        // SAF COMPATIBILITY: SAF OutputStreams wrapped in Channels might not support transferTo
-                        // We attempt transferTo first, then fallback to a manually managed buffer to avoid IPC overhead
                         try {
                             val transferred = inChannel.transferTo(position, toTransfer, outChannel)
                             if (transferred <= 0) {
-                                // Fallback: Manual Buffered Copy
-                                // ANZ -->
                                 val buffer = fallbackBuffer ?: java.nio.ByteBuffer.allocateDirect(1024 * 1024).also { fallbackBuffer = it }
                                 buffer.clear()
-                                // ANZ <--
                                 inChannel.position(position)
                                 while (inChannel.read(buffer) > 0) {
                                     buffer.flip()
@@ -1895,11 +1772,8 @@ class Downloader(
                             remaining -= transferred
                             mergedBytes += transferred
                         } catch (e: Exception) {
-                            // Fallback on any Channel exception (e.g. UnsupportedOperation)
-                            // ANZ -->
                             val buffer = fallbackBuffer ?: java.nio.ByteBuffer.allocateDirect(1024 * 1024).also { fallbackBuffer = it }
                             buffer.clear()
-                            // ANZ <--
                             inChannel.position(position)
                             while (inChannel.read(buffer) > 0) {
                                 buffer.flip()
@@ -1929,19 +1803,15 @@ class Downloader(
         filename: String,
     ): java.io.File {
         val video = download.video!!
-        // PRO-LEVEL: Use sandboxDir for temp file to allow instant rename to final sandbox output
         val tmpFile = java.io.File(sandboxDir, "$filename.ffmpeg.tmp")
         val uniFile = UniFile.fromFile(tmpFile) ?: throw IOException("Failed to create temporary file for FFmpeg")
         val ffmpegFilename = uniFile.toFFmpegString(context)
 
-        // PRE-FLIGHT: DASH/FFmpeg muxing requires space for [Raw Audio + Raw Video + Muxed Output]
-        // We check for ~1.5x the total size as a safety margin for the muxing operation
         if (download.totalSize > 0) {
             checkFreeSpace(sandboxDir, (download.totalSize * 1.5).toLong())
         }
 
         val headers = video.headers ?: download.source.headers
-        // ANZ -->
         val headerString = if (headers.size == 0) {
             ""
         } else {
@@ -1950,7 +1820,7 @@ class Downloader(
             }
         }
 
-        if (download.totalDuration <= 0L) { // ANZ
+        if (download.totalDuration <= 0L) {
             if (download.episode.totalSeconds > 0) {
                 download.totalDuration = download.episode.totalSeconds
             } else if (video.timestamps.isNotEmpty()) {
@@ -1963,18 +1833,15 @@ class Downloader(
             }
         }
 
-               val host = Uri.parse(video.videoUrl).host ?: ""
+        val host = Uri.parse(video.videoUrl).host ?: ""
         val dashThreads = calculateDynamicConcurrency(host).coerceIn(3, 16)
         val ffmpegOptions = arrayOf("-tls_verify", "0") + getFFmpegOptions(video, headerString, ffmpegFilename, dashThreads)
 
-        // Initial UI State
         download.status = Download.State.DOWNLOADING
         download.activeThreads = dashThreads
-        // ANZ <--
         notifier.onProgressChange(download)
         store.update(download)
 
-        // ANZ -->
         val logBuffer = StringBuilder()
         val logCallback = LogCallback { log ->
             val msg = log.message ?: ""
@@ -2008,7 +1875,7 @@ class Downloader(
                 if (download.episode.totalSeconds > 0) {
                     download.totalDuration = download.episode.totalSeconds
                 } else {
-                    download.totalDuration = 1440L // Standard anime ~24 min fallback
+                    download.totalDuration = 1440L
                 }
             }
 
@@ -2020,7 +1887,6 @@ class Downloader(
                     download.progress = timeProgress
                 }
             }
-            // ANZ <--
 
             if (now - lastUpdate > 500L) {
                 lastUpdate = now
@@ -2034,21 +1900,15 @@ class Downloader(
                 ffmpegOptions,
                 {
                     if (ReturnCode.isSuccess(it.getReturnCode())) {
-                        // ANZ -->
                         download.progress = 100
-                        // ANZ <--
                         val finalFile = java.io.File(sandboxDir, "$filename.mkv")
-                        // INSTANT: renameTo works because both are in sandboxDir
                         if (!tmpFile.renameTo(finalFile)) {
-                            // Backup: Copy if rename fails (unlikely)
                             tmpFile.copyTo(finalFile, overwrite = true)
                             tmpFile.delete()
                         }
                         continuation.resume(finalFile)
                     } else {
-                        // ANZ -->
                         tmpFile.delete()
-                        // ANZ <--
                         if (ReturnCode.isCancel(it.getReturnCode())) {
                             continuation.cancel()
                         } else {
@@ -2061,20 +1921,17 @@ class Downloader(
             )
             continuation.invokeOnCancellation {
                 session.cancel()
-                // ANZ -->
                 tmpFile.delete()
-                // ANZ <--
             }
         }
     }
 
-    // ANZ -->
     private fun getFFmpegOptions(
         video: Video,
         headerString: String,
         ffmpegFilename: String,
         threadCount: Int = 4,
-    ): Array<String> { // ANZ
+    ): Array<String> {
         fun MutableList<String>.addNetworkOptions() {
             if (headerString.isNotBlank()) {
                 add("-headers")
@@ -2103,7 +1960,6 @@ class Downloader(
         return buildList {
             add("-y")
 
-            // Primary video input
             if (video.videoUrl.startsWith("http", ignoreCase = true)) {
                 addNetworkOptions()
             }
@@ -2112,7 +1968,6 @@ class Downloader(
             add("-i")
             add(video.videoUrl)
 
-            // Audio track inputs
             video.audioTracks.forEach { track ->
                 if (track.url.startsWith("http", ignoreCase = true)) {
                     addNetworkOptions()
@@ -2123,7 +1978,6 @@ class Downloader(
                 add(track.url)
             }
 
-            // Stream mapping
             add("-map")
             add("0:v")
             video.audioTracks.indices.forEach { index ->
@@ -2133,7 +1987,6 @@ class Downloader(
             add("-map")
             add("0:a?")
 
-            // Output codecs and container options
             add("-f")
             add("matroska")
             add("-c:v")
@@ -2151,7 +2004,6 @@ class Downloader(
             add("-filter_threads")
             add(threadCount.toString())
 
-            // Track metadata
             video.audioTracks.forEachIndexed { i, t ->
                 if (t.lang.isNotBlank()) {
                     add("-metadata:s:a:$i")
@@ -2159,7 +2011,6 @@ class Downloader(
                 }
             }
 
-            // Destination file
             add(ffmpegFilename)
         }.toTypedArray()
     }
@@ -2184,9 +2035,9 @@ class Downloader(
             0L
         }
     }
-    // ANZ <--
 
     private suspend fun nativeDashMuxDownload(download: Download, sandboxDir: java.io.File, filename: String): java.io.File = ffmpegDownload(download, sandboxDir, filename)
+
     private suspend fun torrentDownload(download: Download, sandboxDir: File, filename: String, destDir: UniFile? = null): UniFile {
         retry {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -2217,7 +2068,7 @@ class Downloader(
         return internalDownload(download, sandboxDir, filename)
     }
 
-       private fun isNetworkConstraintFailed(): Boolean {
+    private fun isNetworkConstraintFailed(): Boolean {
         val state = context.activeNetworkState()
         if (!state.isOnline) return true
         val requireWifi = preferences.downloadOnlyOverWifi().get()
@@ -2239,16 +2090,12 @@ class Downloader(
         const val EPISODES_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 10
         private const val DOWNLOADS_QUEUED_WARNING_THRESHOLD = 20
     }
-
- }
+}
 
 private const val MIN_DISK_SPACE = 200L * 1024 * 1024
 
-// ANZ -->
-/** Result of a subtitle remux: the muxed file, plus the container its name must advertise. */
 private data class RemuxResult(val file: UniFile, val extension: String)
 
-/** A subtitle already downloaded next to the video, waiting to be muxed into it. */
 private data class SidecarSubtitle(val file: File, val language: String, val extension: String) {
     val needsConversion: Boolean get() = extension == "vtt"
 
@@ -2256,7 +2103,6 @@ private data class SidecarSubtitle(val file: File, val language: String, val ext
 
     val displayTitle: String get() = subtitleDisplayTitle(language)
 
-    /** Lower wins when the same language is available in several formats. */
     val formatPriority: Int
         get() = when (extension) {
             "ass", "ssa" -> 0
@@ -2264,10 +2110,6 @@ private data class SidecarSubtitle(val file: File, val language: String, val ext
             else -> 2
         }
 
-    /**
-     * Cheap guard against sidecars that are not subtitles at all: hosts answer a blocked or
-     * expired subtitle URL with an HTML page, which would otherwise become an empty track.
-     */
     fun hasSubtitleSignature(): Boolean {
         val head = file.readHead(SUBTITLE_SIGNATURE_PROBE_BYTES)
         return when (extension) {
@@ -2280,7 +2122,6 @@ private data class SidecarSubtitle(val file: File, val language: String, val ext
 
 private val SIDECAR_SUBTITLE_EXTENSIONS = setOf("ass", "ssa", "srt", "vtt")
 
-/** ISO 639-2 tags players and Matroska expect, keyed by the labels extensions actually emit. */
 private val SUBTITLE_LANGUAGE_TAGS = mapOf(
     "fr" to "fre", "fra" to "fre", "vf" to "fre", "vff" to "fre", "vostfr" to "fre", "french" to "fre",
     "en" to "eng", "eng" to "eng", "english" to "eng",
@@ -2344,11 +2185,6 @@ private fun hasSpaceForRemux(source: File, targetDir: File): Boolean {
     return available > (source.length() * REMUX_SPACE_FACTOR).toLong() + MIN_DISK_SPACE
 }
 
-/**
- * Builds a local-only remux: the video and audio streams are copied, every sidecar is mapped as
- * its own subtitle track. Source subtitle streams are intentionally not mapped, so the output
- * indices stay predictable; the sidecars are the authoritative subtitles at this point.
- */
 private fun buildRemuxArguments(
     source: File,
     output: File,
@@ -2404,13 +2240,7 @@ private const val MILLIS_PER_SECOND = 1000L
 private const val REMUX_SPACE_FACTOR = 1.1
 private const val MAX_SUBTITLE_TITLE_LENGTH = 40
 private const val SHORT_LANGUAGE_CODE_LENGTH = 3
-// ANZ <--
 
-/**
- * Schemes the download engines can actually fetch. `content://` and `file://` URIs point at a
- * local copy (produced by [DownloadManager.buildVideo] for already-downloaded episodes) and are
- * never valid download inputs.
- */
 internal fun String.isRemote(): Boolean {
     return startsWith("http", ignoreCase = true) ||
         startsWith("magnet:", ignoreCase = true) ||
