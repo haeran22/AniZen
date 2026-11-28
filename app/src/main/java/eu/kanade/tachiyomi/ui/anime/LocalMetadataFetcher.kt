@@ -385,7 +385,7 @@ object LocalMetadataFetcher {
             put("apikey", TVDB_PUBLIC_KEY)
         }.toString()
         val req = Request.Builder()
-.url("https://" + "api4." + "thetvdb." + "com/v4/login")
+            .url("https://api4.thetvdb.com/v4/login")
             .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .header("Accept", "application/json")
             .build()
@@ -409,7 +409,7 @@ object LocalMetadataFetcher {
         val token = getTvdbToken() ?: return emptyMap()
         val resolvedSeriesId = tvdbId ?: searchTvdbSeriesId(token, queries) ?: return emptyMap()
 
-val url = ("https://" + "api4." + "thetvdb." + "com/v4/series/$resolvedSeriesId/episodes/official/spa").toHttpUrl().newBuilder()
+        val url = "https://api4.thetvdb.com/v4/series/$resolvedSeriesId/episodes/official/spa".toHttpUrl().newBuilder()
             .addQueryParameter("page", "0")
             .addQueryParameter("season", seasonNumber.toString())
             .build()
@@ -452,7 +452,7 @@ val url = ("https://" + "api4." + "thetvdb." + "com/v4/series/$resolvedSeriesId/
         for (raw in queries) {
             val q = raw.trim()
             if (q.isEmpty() || !seen.add(q)) continue
-val url = ("https://" + "api4." + "thetvdb." + "com/v4/search").toHttpUrl().newBuilder()
+            val url = "https://api4.thetvdb.com/v4/search".toHttpUrl().newBuilder()
                 .addQueryParameter("query", q)
                 .addQueryParameter("type", "series")
                 .addQueryParameter("limit", "5")
@@ -475,7 +475,8 @@ val url = ("https://" + "api4." + "thetvdb." + "com/v4/search").toHttpUrl().newB
         }
         return null
     }
-         suspend fun saveDetailsJson(
+
+    suspend fun saveDetailsJson(
         anime: Anime,
         title: String?,
         author: String?,
@@ -483,6 +484,7 @@ val url = ("https://" + "api4." + "thetvdb." + "com/v4/search").toHttpUrl().newB
         description: String?,
         genres: List<String>?,
         status: Int?,
+        season: Int? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val animeDir = fileSystem.getAnimeDirectory(anime.url)
@@ -499,6 +501,7 @@ val url = ("https://" + "api4." + "thetvdb." + "com/v4/search").toHttpUrl().newB
                     }
                 }
                 status?.let { put("status", it) }
+                season?.takeIf { it > 0 }?.let { put("season", it) }
             }
 
             val jsonText = json.encodeToString(detailsObj)
