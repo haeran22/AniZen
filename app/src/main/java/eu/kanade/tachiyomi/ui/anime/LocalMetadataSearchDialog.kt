@@ -87,7 +87,8 @@ fun LocalMetadataSearchDialog(
     }
 
     var searchQuery by remember { mutableStateOf(initialQuery) }
-    var mediaType by remember { mutableStateOf("tv") }
+    val isPelisSource = anime.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID
+    var mediaType by remember { mutableStateOf(if (isPelisSource) "movie" else "tv") }
     var language by remember { mutableStateOf("es-MX") }
     var titleFormat by remember { mutableStateOf("romaji") }
     var coverSource by remember { mutableStateOf("bangumi") }
@@ -99,7 +100,7 @@ fun LocalMetadataSearchDialog(
     var searchResults by remember { mutableStateOf<List<LocalMetadataFetcher.TmdbSearchItem>>(emptyList()) }
     var selectedItem by remember { mutableStateOf<LocalMetadataFetcher.TmdbSearchItem?>(null) }
     var resolvedMetadata by remember { mutableStateOf<LocalMetadataFetcher.ResolvedMetadata?>(null) }
-    var selectedSeason by remember { mutableIntStateOf(detectedSeason ?: 1) }
+    var selectedSeason by remember { mutableIntStateOf(if (isPelisSource) 1000 else (detectedSeason ?: 1)) }
     var manualBgmQuery by remember { mutableStateOf("") }
 
     fun runSearch() {
@@ -127,10 +128,11 @@ fun LocalMetadataSearchDialog(
             )
             resolvedMetadata = meta
             if (meta != null) {
-                selectedSeason = meta.selectedSeason
+                selectedSeason = if (item.mediaType == "movie") 1000 else meta.selectedSeason
                 if (bgmOverride == null) {
                     manualBgmQuery = meta.titleNative.ifBlank { meta.titleRomaji }
                 }
+
                 if (meta.bangumiCoverUrl.isNullOrBlank() && !meta.tmdbCoverUrl.isNullOrBlank()) {
                     coverSource = "tmdb"
                 } else if (!meta.bangumiCoverUrl.isNullOrBlank()) {
@@ -357,7 +359,7 @@ fun LocalMetadataSearchDialog(
                             },
                             modifier = Modifier.width(120.dp),
                             singleLine = true,
-                            label = { Text("Temporada") },
+                            label = 
                         )
                         if (meta.seasons.isNotEmpty()) {
                             Row(
