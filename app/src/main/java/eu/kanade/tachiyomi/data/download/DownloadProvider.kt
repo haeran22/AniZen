@@ -240,12 +240,16 @@ class DownloadProvider(
             }
         }
 
-        return animeDir to episodes.flatMap { episode ->
-            // 1. Archivo plano estilo Emby (con ogTitle y con title por si fue renombrado)
-            val embyBases = listOf(
-                getEmbyEpisodeBaseName(anime.ogTitle, episode.episodeNumber, episode.name, seasonNum),
-                getEmbyEpisodeBaseName(anime, episode, seasonNum),
-            ).distinct()
+                return animeDir to episodes.flatMap { episode ->
+            // 1. Archivo plano estilo Emby (probando seasonNum detectado y fallback a temporada 1)
+            val seasonsToTry = listOf(seasonNum, 1).distinct()
+            val titlesToTry = listOf(anime.ogTitle, anime.title).distinct()
+            val embyBases = titlesToTry.flatMap { title ->
+                seasonsToTry.map { sNum ->
+                    getEmbyEpisodeBaseName(title, episode.episodeNumber, episode.name, sNum)
+                }
+            }.distinct()
+
             val embyFile = embyBases.firstNotNullOfOrNull { base ->
                 videoExts.firstNotNullOfOrNull { ext -> filesByName["$base$ext"] }
                     ?: allFiles.firstOrNull { f -> f.isFile && videoExts.any { ext -> f.name.equals("$base$ext", ignoreCase = true) } }
@@ -261,20 +265,23 @@ class DownloadProvider(
             val exact = getValidEpisodeDirNames(episode.name, episode.scanlator).firstNotNullOfOrNull { filesByName[it] }
             if (exact != null) return@flatMap listOf(exact)
 
-            // 4. Fallback por número (verificando que sea video reproducible)
+            // 4. Fallback por número (incluyendo SxxExx y parser estándar)
             if (episode.isRecognizedNumber) {
+                val epInt = episode.episodeNumber.toInt()
+                val epTag = "E" + epInt.toString().padStart(2, '0')
                 listOfNotNull(
                     allFiles.firstOrNull { file ->
                         if (!file.hasPlayableVideo()) return@firstOrNull false
                         val name = file.name ?: return@firstOrNull false
-                        parseEpisodeNumberFromDir(anime.ogTitle, name, episode.scanlator) == episode.episodeNumber
+                        name.contains(epTag, ignoreCase = true) ||
+                            parseEpisodeNumberFromDir(anime.ogTitle, name, episode.scanlator) == episode.episodeNumber
                     },
                 )
             } else {
                 emptyList()
             }
         }
-    }
+
 
     /**
      * Returns the download directory name for a source.
