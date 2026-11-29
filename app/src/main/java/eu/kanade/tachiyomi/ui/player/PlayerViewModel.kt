@@ -2663,7 +2663,7 @@ viewModelScope.launchIO {
 
         viewModelScope.launchNonCancellable {
             val result = try {
-anime.editCover(Injekt.get<eu.kanade.tachiyomi.data.cache.AnimeCoverCache>(), imageStream())
+anime.editCover(Injekt.get<eu.kanade.tachiyomi.data.cache.CoverCache>(), imageStream())
                 if (anime.isLocal() || anime.favorite) {
                     SetAsCover.Success
                 } else {
