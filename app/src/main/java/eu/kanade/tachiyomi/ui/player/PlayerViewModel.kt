@@ -2380,6 +2380,26 @@ viewModelScope.launchIO {
         val seconds = position * 1000L
         val totalSeconds = dur * 1000L
         currentEp.total_seconds = totalSeconds
+        // ANK -->
+        if (!incognitoMode) {
+            val wasFirstSecond = currentEp.last_second_seen == 0L
+            currentEp.last_second_seen = seconds
+
+            val progressThreshold = playerPreferences.progressPreference().get()
+            if (progressThreshold in 1..100 && !currentEp.seen) {
+                val watchedPercent = (seconds.toDouble() / totalSeconds.toDouble()) * 100.0
+                if (watchedPercent >= progressThreshold) {
+                    updateEpisodeProgressOnComplete(currentEp)
+                    saveWatchingProgress(currentEp)
+                }
+            }
+
+            // SY -->
+            if (isSyncEnabled && syncTriggerOpt.syncOnEpisodeOpen && wasFirstSecond) {
+                SyncDataJob.startNow(Injekt.get<Application>())
+            }
+            // SY <--
+        }
 
         episodePosition = seconds
 
@@ -2395,20 +2415,7 @@ viewModelScope.launchIO {
         }
         // ANZ <--
 
-               // ANK -->
-        if (!incognitoMode) {
-            val wasFirstSecond = currentEp.last_second_seen == 0L
-            currentEp.last_second_seen = seconds
-
             
-
-            // SY -->
-            if (isSyncEnabled && syncTriggerOpt.syncOnEpisodeOpen && wasFirstSecond) {
-                SyncDataJob.startNow(Injekt.get<Application>())
-            }
-            // SY <--
-        }
-
         val inDownloadRange = seconds.toDouble() / totalSeconds > 0.35
         if (inDownloadRange && position % 15L == 0L) {
             downloadNextEpisodes()
