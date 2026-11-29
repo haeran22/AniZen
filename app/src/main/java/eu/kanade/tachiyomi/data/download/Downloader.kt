@@ -1117,7 +1117,7 @@ class Downloader(
         }
     }
 
-    private suspend fun anikkuFallbackDownload(
+       private suspend fun anikkuFallbackDownload(
         download: Download,
         video: Video,
         sandboxDir: File,
@@ -1137,14 +1137,33 @@ class Downloader(
         }
         val headers = getHeaders(video)
 
-        suspend fun fetchBytes(url: String): ByteArray = withContext(Dispatchers.IO) {
-            val req = okhttp3.Request.Builder()
-                .url(url)
-                .headers(headers)
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} al descargar $url")
-                resp.body.bytes()
+        suspend fun downloadToFile(url: String, destFile: File) = withContext(Dispatchers.IO) {
+            retry(times = 3) {
+                val req = okhttp3.Request.Builder()
+                    .url(url)
+                    .headers(headers)
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} al descargar $url")
+                    resp.body.byteStream().use { input ->
+                        destFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                }
+            }
+        }
+
+        suspend fun fetchText(url: String): String = withContext(Dispatchers.IO) {
+            retry(times = 3) {
+                val req = okhttp3.Request.Builder()
+                    .url(url)
+                    .headers(headers)
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} al descargar $url")
+                    resp.body.string()
+                }
             }
         }
 
@@ -1152,8 +1171,7 @@ class Downloader(
             if (relativeOrFull.startsWith("http://") || relativeOrFull.startsWith("https://")) {
                 return relativeOrFull
             }
-            val baseUri = java.net.URI(baseUrl)
-            return baseUri.resolve(relativeOrFull).toString()
+            return java.net.URI(baseUrl).resolve(relativeOrFull).toString()
         }
 
         val discoveredMasterAudios = mutableListOf<Pair<String, String>>()
@@ -1168,7 +1186,7 @@ class Downloader(
             download.update(totalDownloadedBytes.sum(), -1L, false)
             val now = System.currentTimeMillis()
             val prev = lastProgressNotify.get()
-            if (now - prev > 300L && lastProgressNotify.compareAndSet(prev, now)) {
+            if (now - prev > 500L && lastProgressNotify.compareAndSet(prev, now)) {
                 notifier.onProgressChange(download)
             }
         }
@@ -1185,7 +1203,7 @@ class Downloader(
                 }
 
                 var playlistUrl = streamUrl
-                var playlistText = String(fetchBytes(playlistUrl), Charsets.UTF_8)
+                var playlistText = fetchText(playlistUrl)
                 if (playlistText.contains("#EXT-X-STREAM-INF")) {
                     val lines = playlistText.lines()
                     if (isVideo) {
@@ -1216,7 +1234,7 @@ class Downloader(
                     }
                     if (bestSubLine != null) {
                         playlistUrl = resolveUrl(playlistUrl, bestSubLine)
-                        playlistText = String(fetchBytes(playlistUrl), Charsets.UTF_8)
+                        playlistText = fetchText(playlistUrl)
                     }
                 }
 
@@ -1234,7 +1252,7 @@ class Downloader(
                             val fullKeyUrl = resolveUrl(playlistUrl, origKeyUri)
                             val localKeyPath = keyCache.getOrPut(fullKeyUrl) {
                                 val keyFile = File(hlsDir, "key_${keyCache.size}.key")
-                                keyFile.writeBytes(fetchBytes(fullKeyUrl))
+                                downloadToFile(fullKeyUrl, keyFile)
                                 keyFile.absolutePath
                             }
                             rewrittenLines.add(line.replace("""URI="$origKeyUri"""", """URI="$localKeyPath""""))
@@ -1261,14 +1279,17 @@ class Downloader(
                 }
                 val videoSegsDone = java.util.concurrent.atomic.AtomicInteger(0)
 
+                // Límite estricto de 4 hilos en disco para evitar picos de RAM y temperatura > 40°C
+                val safeThreads = preferences.downloadThreads().get().coerceIn(1, 4)
+                download.activeThreads = safeThreads
+                val dispatcher = Dispatchers.IO.limitedParallelism(safeThreads)
+
                 coroutineScope {
-                    val threads = preferences.downloadThreads().get().coerceIn(1, 64)
-                    val dispatcher = Dispatchers.IO.limitedParallelism(threads)
                     segmentUrls.map { (idx, segUrl) ->
                         async(dispatcher) {
-                            val bytes = fetchBytes(segUrl)
-                            File(hlsDir, "seg_%05d.ts".format(idx)).writeBytes(bytes)
-                            totalDownloadedBytes.add(bytes.size.toLong())
+                            val segFile = File(hlsDir, "seg_%05d.ts".format(idx))
+                            downloadToFile(segUrl, segFile)
+                            totalDownloadedBytes.add(segFile.length())
                             if (isVideo) {
                                 val done = videoSegsDone.incrementAndGet()
                                 notifyThrottledProgress((done * 80) / totalSegs)
@@ -1284,29 +1305,9 @@ class Downloader(
                 return localM3u8.absolutePath
             } else {
                 val directFile = File(sandboxDir, "${filename}_${prefix}_direct.tmp")
-                val req = okhttp3.Request.Builder().url(streamUrl).headers(headers).build()
-                withContext(Dispatchers.IO) {
-                    httpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) throw IOException("HTTP ${resp.code} al descargar $streamUrl")
-                        val total = resp.body.contentLength()
-                        var readTotal = 0L
-                        resp.body.byteStream().use { input ->
-                            directFile.outputStream().use { output ->
-                                val buf = ByteArray(64 * 1024)
-                                while (true) {
-                                    val r = input.read(buf)
-                                    if (r == -1) break
-                                    output.write(buf, 0, r)
-                                    readTotal += r
-                                    totalDownloadedBytes.add(r.toLong())
-                                    if (isVideo && total > 0) {
-                                        notifyThrottledProgress(((readTotal * 80) / total).toInt())
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                downloadToFile(streamUrl, directFile)
+                totalDownloadedBytes.add(directFile.length())
+                if (isVideo) notifyThrottledProgress(80)
                 return directFile.absolutePath
             }
         }
@@ -1352,9 +1353,15 @@ class Downloader(
             val validSubtitles = video.subtitleTracks.filter { it.url.isNotBlank() }
             val localSubFiles = validSubtitles.mapIndexedNotNull { idx, track ->
                 try {
-                    val subFile = File(sandboxDir, "${filename}_sub_$idx.vtt")
+                    val cleanUrl = track.url.substringBefore("?")
+                    val ext = when {
+                        cleanUrl.endsWith(".ass", ignoreCase = true) -> "ass"
+                        cleanUrl.endsWith(".srt", ignoreCase = true) -> "srt"
+                        else -> "vtt"
+                    }
+                    val subFile = File(sandboxDir, "${filename}_sub_$idx.$ext")
                     if (track.url.startsWith("http")) {
-                        subFile.writeBytes(fetchBytes(track.url))
+                        downloadToFile(track.url, subFile)
                     } else if (track.url.startsWith("data:")) {
                         val base64Part = track.url.substringAfter("base64,", "")
                         if (base64Part.isNotEmpty()) {
@@ -1365,52 +1372,80 @@ class Downloader(
                     } else {
                         File(track.url.removePrefix("file://")).copyTo(subFile, overwrite = true)
                     }
-                    track.lang to subFile
+                    if (subFile.length() > 0L) track.lang to subFile else null
                 } catch (_: Exception) {
                     null
                 }
             }
             download.progress = 97
+            download.status = Download.State.MERGING
+            download.activeThreads = 0
             notifier.onProgressChange(download)
 
-            val audioInputs = localAudioInputs.joinToString(" ") { (_, path) ->
-                "-allowed_extensions ALL -protocol_whitelist file,crypto -i \"$path\""
-            }
-            val audioMaps = localAudioInputs.indices.joinToString(" ") { i ->
-                "-map ${i + 1}:a"
-            }
-            val audioMetadata = localAudioInputs.mapIndexed { i, (lang, _) ->
-                "-metadata:s:a:$i \"title=$lang\""
-            }.joinToString(" ")
+            val args = buildList {
+                add("-hide_banner")
+                add("-nostdin")
+                add("-y")
+                add("-allowed_extensions")
+                add("ALL")
+                add("-protocol_whitelist")
+                add("file,crypto,data,pipe,subfile")
+                add("-i")
+                add(localVideoInput)
 
-            val subOffset = 1 + localAudioInputs.size
-            val subtitleInputs = localSubFiles.joinToString(" ") { (_, f) ->
-                "-protocol_whitelist file,crypto -i \"${f.absolutePath}\""
-            }
-            val subtitleMaps = localSubFiles.indices.joinToString(" ") { i ->
-                "-map ${subOffset + i}:s"
-            }
-            val subtitleMetadata = localSubFiles.mapIndexed { i, (lang, _) ->
-                "-metadata:s:s:$i \"title=$lang\""
-            }.joinToString(" ")
+                localAudioInputs.forEach { (_, path) ->
+                    add("-allowed_extensions")
+                    add("ALL")
+                    add("-protocol_whitelist")
+                    add("file,crypto,data,pipe,subfile")
+                    add("-i")
+                    add(path)
+                }
 
-            val command = listOf(
-                "-allowed_extensions ALL -protocol_whitelist file,crypto",
-                "-i \"$localVideoInput\"",
-                audioInputs,
-                subtitleInputs,
-                "-map 0:v",
-                audioMaps,
-                "-map 0:a?",
-                subtitleMaps,
-                "-map 0:s? -map 0:t?",
-                "-f matroska -c:a copy -c:v copy -c:s copy",
-                audioMetadata,
-                subtitleMetadata,
-                "\"${outFile.absolutePath}\" -y",
-            ).filter(String::isNotBlank).joinToString(" ")
+                localSubFiles.forEach { (_, f) ->
+                    add("-i")
+                    add(f.absolutePath)
+                }
 
-            val args = com.arthenica.ffmpegkit.FFmpegKitConfig.parseArguments(command)
+                add("-map")
+                add("0:v")
+                localAudioInputs.indices.forEach { i ->
+                    add("-map")
+                    add("${i + 1}:a")
+                }
+                add("-map")
+                add("0:a?")
+
+                val subOffset = 1 + localAudioInputs.size
+                localSubFiles.indices.forEach { i ->
+                    add("-map")
+                    add("${subOffset + i}:0")
+                }
+                add("-map")
+                add("0:s?")
+                add("-map")
+                add("0:t?")
+
+                add("-c:v")
+                add("copy")
+                add("-c:a")
+                add("copy")
+                add("-c:s")
+                add("copy")
+
+                localAudioInputs.forEachIndexed { i, (lang, _) ->
+                    add("-metadata:s:a:$i")
+                    add("title=$lang")
+                }
+                localSubFiles.forEachIndexed { i, (lang, _) ->
+                    add("-metadata:s:s:$i")
+                    add("title=$lang")
+                }
+
+                add("-f")
+                add("matroska")
+                add(outFile.absolutePath)
+            }.toTypedArray()
 
             return suspendCancellableCoroutine { continuation ->
                 val session = com.arthenica.ffmpegkit.FFmpegKit.executeWithArgumentsAsync(
@@ -1450,6 +1485,7 @@ class Downloader(
             throw e
         }
     }
+
 
     private suspend fun nativeHlsDownload(
         download: Download,
