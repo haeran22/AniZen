@@ -80,13 +80,13 @@ class AndroidSourceManager(
                             Injekt.get(),
                             Injekt.get(),
                         ),
-                        LocalAnimeSource.PELIS_ID to LocalAnimeSource(
+                                               LocalAnimeSource.PELIS_ID to LocalAnimeSource(
                             context = context,
                             fileSystem = pelisFileSystem,
                             coverManager = LocalAnimeSourceCoverManager(context, pelisFileSystem),
                             thumbnailManager = LocalAnimeSourceEpisodeThumbnailManager(context, pelisFileSystem),
                             id = LocalAnimeSource.PELIS_ID,
-                            name = "Local Pelis",
+                            name = "Fuente local de películas",
                         ),
                         LocalAnimeSource.SERIES_ID to LocalAnimeSource(
                             context = context,
@@ -94,7 +94,7 @@ class AndroidSourceManager(
                             coverManager = LocalAnimeSourceCoverManager(context, seriesFileSystem),
                             thumbnailManager = LocalAnimeSourceEpisodeThumbnailManager(context, seriesFileSystem),
                             id = LocalAnimeSource.SERIES_ID,
-                            name = "Local Series",
+                            name = "Fuente local de series",
                         ),
                         exh.source.MERGED_SOURCE_ID to exh.source.MergedAnimeSource(),
                     ),
