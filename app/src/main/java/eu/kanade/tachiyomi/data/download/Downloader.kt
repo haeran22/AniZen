@@ -1512,16 +1512,32 @@ class Downloader(
                 throw IOException("Invalid HLS playlist")
             }
 
-            val isMaster = lines.any { it.startsWith("#EXT-X-STREAM-INF") }
+                       val isMaster = lines.any { it.startsWith("#EXT-X-STREAM-INF") }
             if (isMaster) {
                 val baseUrl = playlistUrl.substringBeforeLast("/") + "/"
-                val subUrl = lines.firstOrNull { it.isNotBlank() && !it.startsWith("#") }
-                    ?: throw IOException("No variant playlist found in master playlist")
+                var bestBandwidth = -1L
+                var bestSubUrl: String? = null
+                var currentBandwidth = 0L
 
+                for (rawLine in lines) {
+                    val trimmed = rawLine.trim()
+                    if (trimmed.startsWith("#EXT-X-STREAM-INF")) {
+                        currentBandwidth = Regex("""BANDWIDTH=(\d+)""").find(trimmed)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                    } else if (trimmed.isNotBlank() && !trimmed.startsWith("#")) {
+                        if (bestSubUrl == null || currentBandwidth > bestBandwidth) {
+                            bestBandwidth = currentBandwidth
+                            bestSubUrl = trimmed
+                        }
+                        currentBandwidth = 0L
+                    }
+                }
+
+                val subUrl = bestSubUrl ?: throw IOException("No variant playlist found in master playlist")
                 playlistUrl = if (subUrl.startsWith("http")) subUrl else baseUrl + subUrl
-                logcat(LogPriority.INFO) { "HLS Engine: Resolved master playlist to variant: $playlistUrl" }
+                logcat(LogPriority.INFO) { "HLS Engine: Resolved master playlist to best variant ($bestBandwidth bps): $playlistUrl" }
                 continue
             }
+
             break
         }
 
