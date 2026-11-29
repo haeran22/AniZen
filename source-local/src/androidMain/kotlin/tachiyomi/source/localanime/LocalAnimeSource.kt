@@ -296,13 +296,8 @@ actual class LocalAnimeSource(
                 }
             }
 
-              if (resolvedSeason != null && resolvedSeason!! > 0) {
-            val seasonTag = String.format(Locale.US, "Temporada %02d", resolvedSeason)
-            val currentGenres = anime.genre?.split(", ")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-            val seasonRegex = Regex("""^Temporada\s+\d+$""", RegexOption.IGNORE_CASE)
-            if (currentGenres.none { it.equals(seasonTag, ignoreCase = true) || seasonRegex.matches(it) }) {
-                anime.genre = (listOf(seasonTag) + currentGenres).joinToString()
-            }
+        if (resolvedSeason != null && resolvedSeason!! > 0) {
+            anime.season_number = resolvedSeason!!.toDouble()
         }
 
         return@withIOContext anime
