@@ -359,8 +359,9 @@ fun LocalMetadataSearchDialog(
                             },
                             modifier = Modifier.width(120.dp),
                             singleLine = true,
-                            label = 
+                            label = { Text("Temporada") },
                         )
+
                         if (meta.seasons.isNotEmpty()) {
                             Row(
                                 modifier = Modifier.weight(1f),
