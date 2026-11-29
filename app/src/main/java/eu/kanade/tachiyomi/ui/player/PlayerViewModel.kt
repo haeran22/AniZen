@@ -22,6 +22,7 @@
 
 package eu.kanade.tachiyomi.ui.player
 
+import android.app.Application
 import android.os.Build
 import android.os.Environment
 import androidx.compose.ui.graphics.ImageBitmap
@@ -2396,7 +2397,7 @@ viewModelScope.launchIO {
 
             // SY -->
             if (isSyncEnabled && syncTriggerOpt.syncOnEpisodeOpen && wasFirstSecond) {
-                SyncDataJob.startNow(Injekt.get<Application>())
+                 SyncDataJob.startNow(Injekt.get<android.app.Application>())
             }
             // SY <--
         }
