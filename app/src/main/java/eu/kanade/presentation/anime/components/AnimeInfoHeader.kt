@@ -101,6 +101,9 @@ import eu.kanade.tachiyomi.util.system.copyToClipboard
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.domain.anime.model.Anime
+import eu.kanade.tachiyomi.ui.anime.AnimeSeasonStore
+import tachiyomi.source.localanime.isLocal
+import java.util.Locale
 import tachiyomi.domain.anime.model.asAnimeBackground
 import tachiyomi.domain.anime.model.asAnimeCover
 import tachiyomi.i18n.MR
@@ -507,7 +510,8 @@ private fun AnimeAndSourceTitlesLarge(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            AnimeContentInfo(
+           AnimeContentInfo(
+                anime = anime,
                 title = anime.title,
                 author = anime.author,
                 artist = anime.artist,
@@ -563,6 +567,7 @@ private fun AnimeAndSourceTitlesSmall(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             AnimeContentInfo(
+                anime = anime,
                 title = anime.title,
                 author = anime.author,
                 artist = anime.artist,
@@ -581,6 +586,7 @@ private fun AnimeAndSourceTitlesSmall(
 
 @Composable
 private fun AnimeContentInfo(
+    anime: Anime,
     title: String,
     author: String?,
     artist: String?,
@@ -761,9 +767,23 @@ private fun AnimeContentInfo(
             onClick = { isRevealed = !isRevealed },
         )
 
-        MergedSourcesInfo(mergedSources)
-    }
-}
+               MergedSourcesInfo(mergedSources)
+
+        if (anime.isLocal()) {
+            val localSeason = remember(anime.id, anime.url, anime.seasonNumber) {
+                AnimeSeasonStore.readSeasonFromDetailsJson(anime.url)
+                    ?: anime.seasonNumber?.toInt()?.takeIf { it > 0 }
+                    ?: AnimeSeasonStore.getSeason(context, anime).takeIf { it > 0 }
+            }
+            if (localSeason != null && localSeason > 0) {
+                Spacer(modifier = Modifier.width(4.dp))
+                InfoChip(
+                    icon = Icons.Outlined.Public,
+                    text = String.format(Locale.US, "Temporada %02d", localSeason),
+                )
+            }
+        }
+
 
 @Composable
 private fun MergedSourcesInfo(
