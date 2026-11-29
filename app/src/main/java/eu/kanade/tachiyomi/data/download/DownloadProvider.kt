@@ -222,27 +222,34 @@ class DownloadProvider(
         return null
     }
 
-    fun findEpisodeDirs(episodes: List<Episode>, anime: Anime, source: Source): Pair<UniFile?, List<UniFile>> {
+           fun findEpisodeDirs(episodes: List<Episode>, anime: Anime, source: Source): Pair<UniFile?, List<UniFile>> {
         val animeDir = findAnimeDir(if (source.isLocal()) anime.url else anime.ogTitle, source)
             ?: return null to emptyList()
-        val allFiles = animeDir.listFiles().orEmpty()
+        val rootFiles = animeDir.listFiles().orEmpty().toList()
+        val seasonSubdirs = rootFiles.filter { it.isDirectory }
+        val allFiles = rootFiles + seasonSubdirs.flatMap { it.listFiles().orEmpty().toList() }
         val filesByName = allFiles.associateBy { it.name }
         val videoExts = listOf(".mp4", ".mkv", ".webm", ".avi")
         val seasonNum = AnimeSeasonStore.getSeason(context, anime)
 
         if (source.isLocal()) {
             return animeDir to episodes.mapNotNull { episode ->
-                val filenameFromUrl = episode.url.split('/', limit = 2).lastOrNull()
+                val filenameFromUrl = episode.url.split('/').lastOrNull()
                 val fileByUrl = filenameFromUrl?.let { filesByName[it] }
                 fileByUrl ?: allFiles.find { it.nameWithoutExtension == episode.name }
             }
         }
 
         return animeDir to episodes.flatMap { episode ->
-            // 1. Archivo plano estilo Emby
-            val embyBase = getEmbyEpisodeBaseName(anime, episode, seasonNum)
-            val embyFile = videoExts.firstNotNullOfOrNull { ext -> filesByName["$embyBase$ext"] }
-                ?: allFiles.firstOrNull { f -> f.isFile && videoExts.any { ext -> f.name.equals("$embyBase$ext", ignoreCase = true) } }
+            // 1. Archivo plano estilo Emby (con ogTitle y con title por si fue renombrado)
+            val embyBases = listOf(
+                getEmbyEpisodeBaseName(anime.ogTitle, episode.episodeNumber, episode.name, seasonNum),
+                getEmbyEpisodeBaseName(anime, episode, seasonNum),
+            ).distinct()
+            val embyFile = embyBases.firstNotNullOfOrNull { base ->
+                videoExts.firstNotNullOfOrNull { ext -> filesByName["$base$ext"] }
+                    ?: allFiles.firstOrNull { f -> f.isFile && videoExts.any { ext -> f.name.equals("$base$ext", ignoreCase = true) } }
+            }
             if (embyFile != null) return@flatMap listOf(embyFile)
 
             // 2. Archivo plano anterior
@@ -254,10 +261,11 @@ class DownloadProvider(
             val exact = getValidEpisodeDirNames(episode.name, episode.scanlator).firstNotNullOfOrNull { filesByName[it] }
             if (exact != null) return@flatMap listOf(exact)
 
-            // 4. Fallback por número
+            // 4. Fallback por número (verificando que sea video reproducible)
             if (episode.isRecognizedNumber) {
                 listOfNotNull(
                     allFiles.firstOrNull { file ->
+                        if (!file.hasPlayableVideo()) return@firstOrNull false
                         val name = file.name ?: return@firstOrNull false
                         parseEpisodeNumberFromDir(anime.ogTitle, name, episode.scanlator) == episode.episodeNumber
                     },
