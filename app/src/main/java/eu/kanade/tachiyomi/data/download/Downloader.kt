@@ -1662,16 +1662,17 @@ class Downloader(
             val totalMergeSize = segments.indices.sumOf { File(sandboxDir, "seg_$it.part").length() }
             checkFreeSpace(sandboxDir, totalMergeSize)
 
-            java.io.FileOutputStream(finalFile).use { outStream ->
+                       java.io.FileOutputStream(finalFile).use { outStream ->
                 val outChannel = outStream.channel
                 val partFiles = segments.indices.map { File(sandboxDir, "seg_$it.part") }
                 mergeChannels(partFiles, outChannel, download, totalMergeSize)
             }
             UniFile.fromFile(finalFile)!!
         }
-
+    } // <--- Añade esta llave de cierre aquí
 
     private fun isPackageInstalled(packageName: String): Boolean {
+
         return try {
             context.packageManager.getPackageInfo(packageName, 0)
             true
