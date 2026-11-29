@@ -2396,8 +2396,9 @@ viewModelScope.launchIO {
             }
 
             // SY -->
+                       // SY -->
             if (isSyncEnabled && syncTriggerOpt.syncOnEpisodeOpen && wasFirstSecond) {
-                 SyncDataJob.startNow(Injekt.get<android.app.Application>())
+                SyncDataJob.startNow(context)
             }
             // SY <--
         }
@@ -2410,10 +2411,12 @@ viewModelScope.launchIO {
             val anime = currentAnime.value
             if (anime != null) {
                 viewModelScope.launchNonCancellable {
-                    trackEpisode.trackStatus(Injekt.get<Application>(), anime.id, eu.kanade.tachiyomi.data.track.local.LocalTracker.WATCHING)
+                    trackEpisode.trackStatus(context, anime.id, eu.kanade.tachiyomi.data.track.local.LocalTracker.WATCHING)
                 }
             }
         }
+        // ANZ <--
+
         // ANZ <--
 
             
