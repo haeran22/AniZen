@@ -189,16 +189,25 @@ fun LocalMetadataSearchDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FilterChip(
+                                        FilterChip(
                         selected = mediaType == "tv",
-                        onClick = { mediaType = "tv"; runSearch() },
+                        onClick = {
+                            mediaType = "tv"
+                            if (selectedSeason == 1000) selectedSeason = detectedSeason ?: 1
+                            runSearch()
+                        },
                         label = { Text("Serie (TV)") },
                     )
                     FilterChip(
                         selected = mediaType == "movie",
-                        onClick = { mediaType = "movie"; runSearch() },
+                        onClick = {
+                            mediaType = "movie"
+                            selectedSeason = 1000
+                            runSearch()
+                        },
                         label = { Text("Película") },
                     )
+
                     Spacer(Modifier.width(4.dp))
                     FilterChip(
                         selected = language == "es-MX",
