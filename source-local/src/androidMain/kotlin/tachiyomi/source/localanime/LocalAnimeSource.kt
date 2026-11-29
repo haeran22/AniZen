@@ -296,11 +296,15 @@ actual class LocalAnimeSource(
                 }
             }
 
-        if (resolvedSeason != null && resolvedSeason!! > 0) {
+    
+         if (resolvedSeason != null && resolvedSeason!! > 0) {
             anime.season_number = resolvedSeason!!.toDouble()
+        } else if (id == PELIS_ID) {
+            anime.season_number = 1000.0
         }
 
         return@withIOContext anime
+
     }
 
     // Seasons (subfolders inside anime directory, Movie-style)
