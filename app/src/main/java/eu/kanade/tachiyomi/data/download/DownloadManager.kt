@@ -345,12 +345,16 @@ class DownloadManager(
      * @param anime the anime of the episodes.
      * @param source the source of the episodes.
      */
-        fun deleteEpisodes(episodes: List<Episode>, anime: Anime, source: Source, isManual: Boolean = false) {
+    fun deleteEpisodes(episodes: List<Episode>, anime: Anime, source: Source, isManual: Boolean = false) {
         launchIO {
+            if (source.isLocal() && !isManual) {
+                return@launchIO
+            }
             val filteredEpisodes = if (isManual) episodes else getEpisodesToDelete(episodes, anime)
             if (filteredEpisodes.isEmpty()) {
                 return@launchIO
             }
+
 
             // Si es un anime fusionado (Merged), redirigir el borrado a cada anime/fuente real
             if (anime.source == exh.source.MERGED_SOURCE_ID) {
