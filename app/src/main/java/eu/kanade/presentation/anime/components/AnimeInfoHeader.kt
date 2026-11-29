@@ -738,11 +738,12 @@ private fun AnimeContentInfo(
 
         Spacer(modifier = Modifier.width(4.dp))
         var isRevealed by remember { mutableStateOf(false) }
+        val isLocalSource = anime.isLocal() || sourceName.contains("local", ignoreCase = true)
         val displayText = if (isRevealed) {
             sourceName
         } else if (isStubSource) {
             sourceName
-        } else if (sourceName.contains("Local")) {
+        } else if (isLocalSource) {
             stringResource(MR.strings.local_source)
         } else {
             "Global"
@@ -751,7 +752,7 @@ private fun AnimeContentInfo(
         InfoChip(
             icon = if (isStubSource) {
                 Icons.Filled.Warning
-            } else if (sourceName.contains("Local")) {
+            } else if (isLocalSource) {
                 Icons.Outlined.DoneAll
             } else {
                 Icons.Outlined.Public
@@ -767,7 +768,7 @@ private fun AnimeContentInfo(
             onClick = { isRevealed = !isRevealed },
         )
 
-              MergedSourcesInfo(mergedSources)
+        MergedSourcesInfo(mergedSources)
 
         if (anime.isLocal()) {
             val localSeason = remember(anime.id, anime.url, anime.seasonNumber) {
@@ -775,7 +776,7 @@ private fun AnimeContentInfo(
                     ?: anime.seasonNumber?.toInt()?.takeIf { it > 0 }
                     ?: AnimeSeasonStore.getSeason(context, anime).takeIf { it > 0 }
             }
-            if (localSeason != null && localSeason > 0) {
+            if (localSeason != null && localSeason > 0 && localSeason != 1000) {
                 Spacer(modifier = Modifier.width(4.dp))
                 InfoChip(
                     icon = Icons.Outlined.Public,
@@ -785,6 +786,7 @@ private fun AnimeContentInfo(
         }
     }
 }
+
 
 @Composable
 private fun MergedSourcesInfo(
