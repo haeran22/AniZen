@@ -2387,16 +2387,15 @@ viewModelScope.launchIO {
             currentEp.last_second_seen = seconds
 
             val progressThreshold = playerPreferences.progressPreference().get()
-            if (progressThreshold in 1..100 && !currentEp.seen) {
-                val watchedPercent = (seconds.toDouble() / totalSeconds.toDouble()) * 100.0
-                if (watchedPercent >= progressThreshold) {
+            if (progressThreshold > 0f && !currentEp.seen) {
+                val watchedRatio = seconds.toFloat() / totalSeconds.toFloat()
+                if (watchedRatio >= progressThreshold) {
                     updateEpisodeProgressOnComplete(currentEp)
                     saveWatchingProgress(currentEp)
                 }
             }
 
             // SY -->
-                       // SY -->
             if (isSyncEnabled && syncTriggerOpt.syncOnEpisodeOpen && wasFirstSecond) {
                 SyncDataJob.startNow(context)
             }
@@ -2406,7 +2405,7 @@ viewModelScope.launchIO {
         episodePosition = seconds
 
         // ANZ -->
-        if (position > 15L && !hasTriggeredWatching && !incognitoMode && trackPreferences.autoTrackWhenWatching().get()) { // ANZ
+        if (position > 15L && !hasTriggeredWatching && !incognitoMode && trackPreferences.autoTrackWhenWatching().get()) {
             hasTriggeredWatching = true
             val anime = currentAnime.value
             if (anime != null) {
@@ -2417,7 +2416,6 @@ viewModelScope.launchIO {
         }
         // ANZ <--
 
-        // ANZ <--
 
             
         val inDownloadRange = seconds.toDouble() / totalSeconds > 0.35
