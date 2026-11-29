@@ -2468,7 +2468,8 @@ viewModelScope.launchIO {
      *
      * @param chosenEpisode current episode, which is going to be marked as seen.
      */
-    private fun deleteEpisodeIfNeeded(chosenEpisode: Episode) {
+       private fun deleteEpisodeIfNeeded(chosenEpisode: Episode) {
+        if (anime?.isLocal() == true) return
         // Determine which episode should be deleted and enqueue
         val currentEpisodePosition = currentPlaylist.value.indexOf(chosenEpisode)
         val removeAfterSeenSlots = downloadPreferences.removeAfterReadSlots().get()
@@ -2706,9 +2707,10 @@ anime.editCover(Injekt.get<tachiyomi.source.localanime.image.LocalAnimeSourceCov
      * Enqueues this [episode] to be deleted when [deletePendingEpisodes] is called. The download
      * manager handles persisting it across process deaths.
      */
-    private fun enqueueDeleteSeenEpisodes(episode: Episode) {
+      private fun enqueueDeleteSeenEpisodes(episode: Episode) {
         if (!episode.seen) return
         val anime = anime ?: return
+        if (anime.isLocal()) return
         viewModelScope.launchNonCancellable {
             downloadManager.enqueueEpisodesToDelete(listOf(episode.toDomainEpisode()!!), anime)
         }
