@@ -1280,7 +1280,7 @@ class Downloader(
                 val videoSegsDone = java.util.concurrent.atomic.AtomicInteger(0)
 
                 // Límite estricto de 4 hilos en disco para evitar picos de RAM y temperatura > 40°C
-                val safeThreads = preferences.downloadThreads().get().coerceIn(1, 4)
+                val safeThreads = preferences.downloadThreads().get().coerceIn(1, 64)
                 download.activeThreads = safeThreads
                 val dispatcher = Dispatchers.IO.limitedParallelism(safeThreads)
 
