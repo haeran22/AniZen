@@ -2707,7 +2707,7 @@ anime.editCover(Injekt.get<tachiyomi.source.localanime.image.LocalAnimeSourceCov
      * Enqueues this [episode] to be deleted when [deletePendingEpisodes] is called. The download
      * manager handles persisting it across process deaths.
      */
-      private fun enqueueDeleteSeenEpisodes(episode: Episode) {
+         private fun enqueueDeleteSeenEpisodes(episode: Episode) {
         if (!episode.seen) return
         val anime = anime ?: return
         if (anime.isLocal()) return
