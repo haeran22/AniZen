@@ -1527,9 +1527,9 @@ class Downloader(
         val threadCount = calculateDynamicConcurrency(host)
         download.activeThreads = threadCount
 
-        coroutineScope {
+                coroutineScope {
             repeat(threadCount) {
-                launch {
+                launch(kotlinx.coroutines.Dispatchers.IO) {
                     val workerCipher = if (secretKey != null) javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding") else null
                     while (isActive) {
                         if (download.status == Download.State.PAUSED) break
@@ -1541,19 +1541,25 @@ class Downloader(
                         if (segmentFile.exists() && segmentFile.length() > 0) {
                             downloadedCount.increment()
                             downloadedBytes.add(segmentFile.length())
+                            download.downloadedSegments = downloadedCount.sum().toInt()
                             download.segmentProgress[segIdx] = true
                             continue
                         }
 
                         var useFallbackHeaders = false
+                        var attempt = 0
                         retry(times = 5) {
+                            attempt++
+                            if (attempt > 1) {
+                                kotlinx.coroutines.delay(500L * attempt)
+                            }
                             val reqHeaders = if (useFallbackHeaders) fallbackHeaders else headers
                             client.newCall(Request.Builder().url(segUrl).headers(reqHeaders).build()).execute().use { res ->
                                 if (res.code == 429 || res.code == 403) {
                                     if (res.code == 403) {
                                         useFallbackHeaders = !useFallbackHeaders
                                     }
-                                    kotlinx.coroutines.delay(500L)
+                                    kotlinx.coroutines.delay(1000L)
                                 }
                                 if (!res.isSuccessful) throw IOException("Segment failed: ${res.code}")
                                 var data = res.body?.bytes() ?: throw IOException("Empty segment")
@@ -1567,7 +1573,13 @@ class Downloader(
                                     data = cipher.doFinal(data)
                                 }
 
-                                java.io.FileOutputStream(segmentFile).use { it.write(data) }
+                                val tempPart = File(sandboxDir, "seg_$segIdx.tmp")
+                                java.io.FileOutputStream(tempPart).use { it.write(data) }
+                                if (!tempPart.renameTo(segmentFile)) {
+                                    tempPart.copyTo(segmentFile, overwrite = true)
+                                    tempPart.delete()
+                                }
+
                                 downloadedCount.increment()
                                 downloadedBytes.add(data.size.toLong())
 
@@ -1577,10 +1589,10 @@ class Downloader(
 
                                 val now = System.currentTimeMillis()
                                 if (now - lastUpdate > 1000 || currentCount == segments.size) {
+                                    lastUpdate = now
                                     download.update(downloadedBytes.sum(), -1L, false)
                                     store.update(download)
                                     notifier.onProgressChange(download)
-                                    lastUpdate = now
                                 }
                             }
                         }
@@ -1589,21 +1601,23 @@ class Downloader(
             }
         }
 
-        download.status = if (secretKey != null) Download.State.DECRYPTING else Download.State.MERGING
-        download.progress = 0
-        notifyProgress(download)
+        return@nativeHlsDownload kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            download.status = if (secretKey != null) Download.State.DECRYPTING else Download.State.MERGING
+            download.progress = 0
+            notifyProgress(download)
 
-        val finalFile = File(sandboxDir, "$filename.ts")
-        val totalMergeSize = segments.indices.sumOf { File(sandboxDir, "seg_$it.part").length() }
-        checkFreeSpace(sandboxDir, totalMergeSize)
+            val finalFile = File(sandboxDir, "$filename.ts")
+            val totalMergeSize = segments.indices.sumOf { File(sandboxDir, "seg_$it.part").length() }
+            checkFreeSpace(sandboxDir, totalMergeSize)
 
-        java.io.FileOutputStream(finalFile).use { outStream ->
-            val outChannel = outStream.channel
-            val partFiles = segments.indices.map { File(sandboxDir, "seg_$it.part") }
-            mergeChannels(partFiles, outChannel, download, totalMergeSize)
+            java.io.FileOutputStream(finalFile).use { outStream ->
+                val outChannel = outStream.channel
+                val partFiles = segments.indices.map { File(sandboxDir, "seg_$it.part") }
+                mergeChannels(partFiles, outChannel, download, totalMergeSize)
+            }
+            UniFile.fromFile(finalFile)!!
         }
-        return UniFile.fromFile(finalFile)!!
-    }
+
 
     private fun isPackageInstalled(packageName: String): Boolean {
         return try {
