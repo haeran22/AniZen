@@ -767,7 +767,7 @@ private fun AnimeContentInfo(
             onClick = { isRevealed = !isRevealed },
         )
 
-               MergedSourcesInfo(mergedSources)
+              MergedSourcesInfo(mergedSources)
 
         if (anime.isLocal()) {
             val localSeason = remember(anime.id, anime.url, anime.seasonNumber) {
@@ -783,10 +783,12 @@ private fun AnimeContentInfo(
                 )
             }
         }
-
+    }
+}
 
 @Composable
 private fun MergedSourcesInfo(
+
     mergedSources: ImmutableList<eu.kanade.tachiyomi.source.Source>,
 ) {
     mergedSources.forEach { source ->
