@@ -345,24 +345,50 @@ class DownloadManager(
      * @param anime the anime of the episodes.
      * @param source the source of the episodes.
      */
-    fun deleteEpisodes(episodes: List<Episode>, anime: Anime, source: Source, isManual: Boolean = false) {
+        fun deleteEpisodes(episodes: List<Episode>, anime: Anime, source: Source, isManual: Boolean = false) {
         launchIO {
             val filteredEpisodes = if (isManual) episodes else getEpisodesToDelete(episodes, anime)
             if (filteredEpisodes.isEmpty()) {
                 return@launchIO
             }
 
+            // Si es un anime fusionado (Merged), redirigir el borrado a cada anime/fuente real
+            if (anime.source == exh.source.MERGED_SOURCE_ID) {
+                val getAnime = Injekt.get<tachiyomi.domain.anime.interactor.GetAnime>()
+                filteredEpisodes.groupBy { it.animeId }.forEach { (realAnimeId, realEpisodes) ->
+                    val realAnime = getAnime.await(realAnimeId) ?: return@forEach
+                    val realSource = sourceManager.get(realAnime.source) ?: return@forEach
+                    deleteEpisodes(realEpisodes, realAnime, realSource, isManual = true)
+                }
+                return@launchIO
+            }
+
             removeFromDownloadQueue(filteredEpisodes)
-            val (animeDir, episodeDirs) = provider.findEpisodeDirs(
+            var (animeDir, episodeDirs) = provider.findEpisodeDirs(
                 filteredEpisodes,
                 anime,
                 source,
             )
+
+            // Respaldo: si el título del anime fue editado y no coincidió, buscar también por anime.title
+            if (episodeDirs.isEmpty() && !source.isLocal() && anime.title != anime.ogTitle) {
+                val altAnime = anime.copy(ogTitle = anime.title)
+                val (altDir, altEpisodeDirs) = provider.findEpisodeDirs(
+                    filteredEpisodes,
+                    altAnime,
+                    source,
+                )
+                if (altEpisodeDirs.isNotEmpty()) {
+                    animeDir = altDir
+                    episodeDirs = altEpisodeDirs
+                }
+            }
+
             episodeDirs.forEach { target ->
                 if (target.isFile && animeDir != null) {
                     val baseName = target.nameWithoutExtension.orEmpty()
                     if (baseName.isNotEmpty()) {
-                        provider.findEpisodeSubtitleFiles(animeDir, baseName).forEach { sub ->
+                        provider.findEpisodeSubtitleFiles(animeDir!!, baseName).forEach { sub ->
                             sub.delete()
                         }
                     }
@@ -375,12 +401,6 @@ class DownloadManager(
                 deleteEpisodes.await(filteredEpisodes.map { it.id })
             }
 
-            // Delete anime directory if empty
-            if (animeDir?.listFiles()?.isEmpty() == true) {
-                deleteAnime(anime, source, removeQueued = false)
-            }
-
-            // KMK -->
             // Clean up sandbox
             val sandboxRoot = context.getExternalFilesDir("downloads")
             if (sandboxRoot != null && sandboxRoot.exists()) {
@@ -389,7 +409,6 @@ class DownloadManager(
                     File(sandboxRoot, episodeDirname).deleteRecursively()
                 }
             }
-            // KMK <--
 
             // Delete anime directory if empty
             if (animeDir?.listFiles()?.isEmpty() == true) {
