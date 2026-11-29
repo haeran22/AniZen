@@ -446,7 +446,7 @@ fun LocalMetadataSearchDialog(
                 }
             }
         },
-               confirmButton = {
+         confirmButton = {
             if (resolvedMetadata != null) {
                 Button(
                     enabled = !isSaving,
@@ -494,35 +494,6 @@ fun LocalMetadataSearchDialog(
                                     meta.status,
                                     !activeCoverUrl.isNullOrBlank(),
                                     validSeason,
-                                )
-                                onDismissRequest()
-                            }.onFailure { err ->
-                                context.toast("Error guardando archivos: ${err.message}")
-                            }
-                        }
-                    },
-                ) {
-                    if (isSaving) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Text("Aplicar y Guardar")
-                    }
-                }
-            }
-        },
-
-                            isSaving = false
-                            result.onSuccess { msg ->
-                                context.toast(msg)
-                                onApplyMetadata(
-                                    chosenTitle,
-                                    meta.studio,
-                                    meta.studio,
-                                    meta.description,
-                                    meta.genres,
-                                    meta.status,
-                                    !activeCoverUrl.isNullOrBlank(),
-                                    selectedSeason,
                                 )
                                 onDismissRequest()
                             }.onFailure { err ->
