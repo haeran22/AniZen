@@ -1519,7 +1519,7 @@ class PlayerViewModel @JvmOverloads constructor(
         }
     }
 
-    override fun onCleared() {
+        override fun onCleared() {
         if (currentEpisode.value != null) {
             saveWatchingProgress(currentEpisode.value!!)
             episodeToDownload?.let {
@@ -1533,6 +1533,11 @@ class PlayerViewModel @JvmOverloads constructor(
         // (e.g. config changes), otherwise a recreated activity gets a dead MPV instance.
         mpv.close()
         // ANK <--
+
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            kotlinx.coroutines.delay(500L)
+            downloadManager.deletePendingEpisodes()
+        }
     }
 
     fun updateCastProgress(position: Float) {
