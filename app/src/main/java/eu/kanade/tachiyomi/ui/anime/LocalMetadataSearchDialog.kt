@@ -446,7 +446,7 @@ fun LocalMetadataSearchDialog(
                 }
             }
         },
-        confirmButton = {
+               confirmButton = {
             if (resolvedMetadata != null) {
                 Button(
                     enabled = !isSaving,
@@ -465,11 +465,52 @@ fun LocalMetadataSearchDialog(
 
                         scope.launch {
                             isSaving = true
+                            val validSeason = selectedSeason.coerceAtLeast(1)
+                            LocalMetadataFetcher.saveDetailsJson(
+                                anime = anime,
+                                title = chosenTitle,
+                                author = meta.studio,
+                                artist = meta.studio,
+                                description = meta.description,
+                                genres = meta.genres,
+                                status = meta.status,
+                                season = validSeason,
+                            )
+                            AnimeSeasonStore.setSeason(context, anime, validSeason)
                             val result = LocalMetadataFetcher.saveFilesToAnimeDir(
                                 anime = anime,
                                 episodes = meta.episodes,
                                 coverUrl = activeCoverUrl,
                             )
+                            isSaving = false
+                            result.onSuccess { msg ->
+                                context.toast(msg)
+                                onApplyMetadata(
+                                    chosenTitle,
+                                    meta.studio,
+                                    meta.studio,
+                                    meta.description,
+                                    meta.genres,
+                                    meta.status,
+                                    !activeCoverUrl.isNullOrBlank(),
+                                    validSeason,
+                                )
+                                onDismissRequest()
+                            }.onFailure { err ->
+                                context.toast("Error guardando archivos: ${err.message}")
+                            }
+                        }
+                    },
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("Aplicar y Guardar")
+                    }
+                }
+            }
+        },
+
                             isSaving = false
                             result.onSuccess { msg ->
                                 context.toast(msg)
