@@ -284,15 +284,17 @@ class DownloadProvider(
                             parseEpisodeNumberFromDir(anime.ogTitle, name, episode.scanlator) == episode.episodeNumber
                         },
                 )
-            } else {
+                  } else {
                 emptyList()
             }
         }
+    }
 
     /**
      * Returns the download directory name for a source.
      */
     fun getSourceDirName(source: Source): String {
+
         return DiskUtil.buildValidFilename(source.toString())
     }
 
@@ -340,7 +342,7 @@ class DownloadProvider(
             oldEpisode.scanlator?.takeIf { it.isNotBlank() } != newEpisode.scanlator?.takeIf { it.isNotBlank() }
     }
 
-    fun getValidEpisodeDirNames(episodeName: String, episodeScanlator: String?): List<String> {
+       fun getValidEpisodeDirNames(episodeName: String, episodeScanlator: String?): List<String> {
         val episodeDirName = getEpisodeDirName(episodeName, episodeScanlator)
         val oldEpisodeDirName = getOldEpisodeDirName(episodeName, episodeScanlator)
         return listOf(episodeDirName, oldEpisodeDirName)
