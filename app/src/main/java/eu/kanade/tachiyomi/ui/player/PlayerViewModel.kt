@@ -2502,8 +2502,9 @@ viewModelScope.launchIO {
     }
     // KMK <--
 
-    fun saveCurrentEpisodeWatchingProgress() {
+       fun saveCurrentEpisodeWatchingProgress() {
         currentEpisode.value?.let { saveWatchingProgress(it) }
+        deletePendingEpisodes()
     }
 
     /**
