@@ -33,7 +33,9 @@ object AnimeSeasonStore {
                 return fromJson
             }
         }
-        return anime.seasonNumber?.toInt()?.takeIf { it > 0 } ?: 1
+              return anime.seasonNumber?.toInt()?.takeIf { it > 0 }
+          ?: if (anime.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID) 1000 else 1
+
     }
 
     fun setSeason(context: Context, anime: Anime, season: Int) {
