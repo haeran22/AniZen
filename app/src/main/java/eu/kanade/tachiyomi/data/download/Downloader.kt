@@ -308,24 +308,7 @@ class Downloader(
         notifier.dismissAll()
     }
 
-    fun clearQueue() {
-        _isRunningFlow.value = false
-        downloaderJob?.cancel()
-        downloaderJob = null
-        activeDownloads.clear()
-        _queueState.update {
-            it.forEach { download ->
-                download.status = Download.State.NOT_DOWNLOADED
-                download.clearProgress()
-                notifier.dismissProgress(download)
-            }
-            store.clear()
-            emptyList()
-        }
-        notifier.dismissProgress()
-        notifier.dismissAll()
-        stop()
-    }
+
 
     fun updateQueue(downloads: List<Download>) {
         val wasRunning = isRunning
