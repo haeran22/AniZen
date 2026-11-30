@@ -144,19 +144,24 @@ class Downloader(
     fun start(): Boolean {
         if (isRunning || queueState.value.isEmpty()) return false
 
-        _queueState.update {
+          _queueState.update {
             it.forEach { download ->
                 if (download.status == Download.State.PAUSED ||
+                    download.status == Download.State.ERROR ||
                     download.status == Download.State.DOWNLOADING ||
                     download.status == Download.State.MERGING ||
                     download.status == Download.State.DECRYPTING ||
                     download.status == Download.State.FINALIZING
                 ) {
+                    if (download.status == Download.State.ERROR) {
+                        download.video = null
+                    }
                     download.status = Download.State.QUEUE
                 }
             }
             it
         }
+
 
         _isRunningFlow.value = true
         DownloadJob.start(context)
@@ -370,39 +375,85 @@ class Downloader(
         start()
     }
 
-    fun removeFromQueue(anime: Anime) {
+        private fun deleteSandboxDir(download: Download) {
+        scope.launch {
+            try {
+                val episodeDirname = provider.getEpisodeDirName(download.episode.name, download.episode.scanlator)
+                val sandboxDir = File(context.getExternalFilesDir("downloads"), episodeDirname)
+                if (sandboxDir.exists()) {
+                    sandboxDir.deleteRecursively()
+                }
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Failed to delete sandbox dir for ${download.episode.name}" }
+            }
+        }
+    }
+
+    fun clearQueue() {
+        _isRunningFlow.value = false
+        downloaderJob?.cancel()
+        downloaderJob = null
+        activeDownloads.clear()
+        val toClean = _queueState.value
+        _queueState.update {
+            it.forEach { download ->
+                download.status = Download.State.NOT_DOWNLOADED
+                download.clearProgress()
+                notifier.dismissProgress(download)
+            }
+            store.clear()
+            emptyList()
+        }
+        toClean.forEach { deleteSandboxDir(it) }
+        notifier.dismissProgress()
+        notifier.dismissAll()
+        stop()
+    }
+
+       fun removeFromQueue(anime: Anime) {
         val activeIds = activeDownloads.keys.toList()
-        queueState.value.filter { it.anime.id == anime.id }.forEach {
+        val toRemove = queueState.value.filter { it.anime.id == anime.id }
+        toRemove.forEach {
             if (it.episode.id in activeIds) {
                 activeDownloads[it.episode.id]?.cancel()
                 activeDownloads.remove(it.episode.id)
             }
+            it.status = Download.State.NOT_DOWNLOADED
+            it.clearProgress()
             notifier.dismissProgress(it)
+            deleteSandboxDir(it)
         }
         _queueState.update { current ->
             val new = current.filterNot { it.anime.id == anime.id }
-            store.removeAll(current.filter { it.anime.id == anime.id })
+            store.removeAll(toRemove)
             new
         }
         if (_queueState.value.isEmpty()) stop()
     }
 
+
+       
     fun removeFromQueue(episodes: List<Episode>) {
         val episodeIds = episodes.map { it.id }
-        queueState.value.filter { it.episode.id in episodeIds }.forEach {
+        val toRemove = queueState.value.filter { it.episode.id in episodeIds }
+        toRemove.forEach {
             if (it.episode.id in activeDownloads.keys) {
                 activeDownloads[it.episode.id]?.cancel()
                 activeDownloads.remove(it.episode.id)
             }
+            it.status = Download.State.NOT_DOWNLOADED
+            it.clearProgress()
             notifier.dismissProgress(it)
+            deleteSandboxDir(it)
         }
         _queueState.update { current ->
             val new = current.filterNot { it.episode.id in episodeIds }
-            store.removeAll(current.filter { it.episode.id in episodeIds })
+            store.removeAll(toRemove)
             new
         }
         if (_queueState.value.isEmpty()) stop()
     }
+
 
     private fun notifyProgress(download: Download) {
         _queueState.update { it }
