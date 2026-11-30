@@ -98,6 +98,9 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
         // 1DM+ Core Status Logic
         val statusText = buildString {
             when (download.status) {
+                Download.State.ERROR -> {
+                    append("Error • Toca el menú para reintentar\n")
+                }
                 Download.State.MERGING -> {
                     // ANZ -->
                     val p = if (download.progress > 0) " (${download.progress}%)" else ""
@@ -206,6 +209,9 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
         view.popupMenu(
             menuRes = R.menu.download_single,
             initMenu = {
+                if (download.status == Download.State.ERROR) {
+                    add(0, 999901, 0, "Reintentar")
+                }
                 val header = (adapter.getItem(bindingAdapterPosition) as? DownloadItem)?.header
                 findItem(R.id.move_to_top).isVisible = bindingAdapterPosition > 1
                 findItem(R.id.move_to_bottom).isVisible =
