@@ -9,10 +9,13 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.notificationManager
 import exh.log.xLogE
 import kotlinx.coroutines.coroutineScope
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.util.concurrent.TimeUnit
 
 class AppUpdateJob(private val context: Context, workerParams: WorkerParameters) :
@@ -20,6 +23,11 @@ class AppUpdateJob(private val context: Context, workerParams: WorkerParameters)
 
     override suspend fun doWork(): Result = coroutineScope {
         try {
+            val basePreferences = Injekt.get<BasePreferences>()
+            if (!basePreferences.autoCheckAppUpdates().get()) {
+                cancelTask(context)
+                return@coroutineScope Result.success()
+            }
             AppUpdateChecker().checkForUpdate(context)
             Result.success()
         } catch (e: Exception) {
@@ -37,6 +45,12 @@ class AppUpdateJob(private val context: Context, workerParams: WorkerParameters)
         private const val TAG = "AppUpdateChecker"
 
         fun setupTask(context: Context) {
+            val basePreferences = Injekt.get<BasePreferences>()
+            if (!basePreferences.autoCheckAppUpdates().get()) {
+                cancelTask(context)
+                return
+            }
+
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
