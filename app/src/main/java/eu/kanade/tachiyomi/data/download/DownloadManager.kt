@@ -470,10 +470,10 @@ class DownloadManager(
     /**
      * Triggers the execution of the deletion of pending episodes.
      */
-    fun deletePendingEpisodes() {
+        fun deletePendingEpisodes() {
         val pendingEpisodes = pendingDeleter.getPendingEpisodes()
         for ((anime, episodes) in pendingEpisodes) {
-            val source = sourceManager.get(anime.source) ?: continue
+            val source = sourceManager.getOrStub(anime.source)
             deleteEpisodes(episodes, anime, source)
         }
     }
