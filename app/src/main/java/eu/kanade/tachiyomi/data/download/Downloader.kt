@@ -389,7 +389,26 @@ class Downloader(
         }
     }
 
-
+    fun clearQueue() {
+        _isRunningFlow.value = false
+        downloaderJob?.cancel()
+        downloaderJob = null
+        activeDownloads.clear()
+        val toClean = _queueState.value
+        _queueState.update {
+            it.forEach { download ->
+                download.status = Download.State.NOT_DOWNLOADED
+                download.clearProgress()
+                notifier.dismissProgress(download)
+            }
+            store.clear()
+            emptyList()
+        }
+        toClean.forEach { deleteSandboxDir(it) }
+        notifier.dismissProgress()
+        notifier.dismissAll()
+        stop()
+    }
 
        fun removeFromQueue(anime: Anime) {
         val activeIds = activeDownloads.keys.toList()
