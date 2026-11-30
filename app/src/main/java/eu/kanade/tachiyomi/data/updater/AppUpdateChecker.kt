@@ -38,6 +38,11 @@ class AppUpdateChecker(
         autoUpdate: Boolean = AppUpdatePolicy.DISABLE_AUTO_DOWNLOAD !in preferences.appShouldAutoUpdate().get(),
         // KMK <--
     ): GetApplicationRelease.Result {
+        // ANZ -->
+        if (!forceCheck && !basePreferences.autoCheckAppUpdates().get()) {
+            return GetApplicationRelease.Result.NoNewUpdate
+        }
+        // ANZ <--
         return withIOContext {
             val result = getApplicationRelease.await(
                 GetApplicationRelease.Arguments(
