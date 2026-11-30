@@ -574,10 +574,19 @@ class Downloader(
                     if (success) return else throw Exception("Could not open external downloader")
                 }
 
+                              val baseSourceClient = (download.source as? HttpSource)?.client
+                val fastSourceClient = if (baseSourceClient != null) {
+                    baseSourceClient.newBuilder()
+                        .dispatcher(networkHelper.downloadClient.dispatcher)
+                        .build()
+                } else {
+                    networkHelper.downloadClient
+                }
+
                 val videoFile = try {
                     when (download.engineType) {
                         "Torrent" -> torrentDownload(download, sandboxDir, videoFilename)
-                        "HLS" -> nativeHlsDownload(download, sandboxDir, videoFilename)
+                        "HLS" -> nativeHlsDownload(download, sandboxDir, videoFilename, customClient = fastSourceClient)
                         "DASH" -> UniFile.fromFile(nativeDashMuxDownload(download, sandboxDir, videoFilename))!!
                         else -> internalDownload(download, sandboxDir, videoFilename)
                     }
@@ -585,14 +594,23 @@ class Downloader(
                     if (primaryError is CancellationException || download.engineType == "Torrent") {
                         throw primaryError
                     }
+                    // Si ya había descargado casi todo el HLS y falló al final, no duplicar descarga completa
+                    if (download.totalSegments > 0 && download.downloadedSegments > (download.totalSegments * 0.8)) {
+                        throw primaryError
+                    }
                     logcat(LogPriority.WARN, primaryError) { "Primary engine (${download.engineType}) failed, trying Anikku direct fallback..." }
                     anikkuFallbackDownload(download, effectiveVideo, sandboxDir, videoFilename)
                 }
 
-                if (videoFile.length() <= 0L) {
+                // Filtro anti-señuelo (ej. VOE entrega clips falsos de 1-5 MB)
+                val minValidVideoBytes = 8L * 1024 * 1024
+                if (videoFile.length() < minValidVideoBytes) {
+                    val badSizeMb = videoFile.length() / (1024 * 1024)
                     videoFile.delete()
-                    throw IOException("Downloaded video is empty")
+                    download.video = null
+                    throw IOException("Video señuelo o incompleto descartado (${badSizeMb} MB)")
                 }
+
 
                 // ANZ -->
                 val remuxed = try {
@@ -1598,22 +1616,36 @@ class Downloader(
                             continue
                         }
 
+                                 if (segmentFile.exists() && segmentFile.length() > 0) {
+                            downloadedCount.increment()
+                            downloadedBytes.add(segmentFile.length())
+                            download.downloadedSegments = downloadedCount.sum().toInt()
+                            download.segmentProgress[segIdx] = true
+                            continue
+                        }
+
                         var useFallbackHeaders = false
                         var attempt = 0
-                        retry(times = 5) {
+                        retry(times = 3) {
                             attempt++
                             if (attempt > 1) {
                                 kotlinx.coroutines.delay(500L * attempt)
                             }
                             val reqHeaders = if (useFallbackHeaders) fallbackHeaders else headers
                             client.newCall(Request.Builder().url(segUrl).headers(reqHeaders).build()).execute().use { res ->
-                                if (res.code == 429 || res.code == 403) {
-                                    if (res.code == 403) {
-                                        useFallbackHeaders = !useFallbackHeaders
-                                    }
+                                if (res.code == 403 && !useFallbackHeaders) {
+                                    useFallbackHeaders = true
+                                    throw IOException("Retrying segment with fallback headers (403)")
+                                }
+                                if (res.code == 401 || res.code == 403 || res.code == 404 || res.code == 410) {
+                                    throw HttpException(res.code)
+                                }
+                                if (res.code == 429) {
                                     kotlinx.coroutines.delay(1000L)
                                 }
                                 if (!res.isSuccessful) throw IOException("Segment failed: ${res.code}")
+                                var data = res.body?.bytes() ?: throw IOException("Empty segment")
+
                                 var data = res.body?.bytes() ?: throw IOException("Empty segment")
 
                                 coroutineContext.ensureActive()
@@ -1642,6 +1674,7 @@ class Downloader(
                                 val now = System.currentTimeMillis()
                                 if (now - lastUpdate > 1000 || currentCount == segments.size) {
                                     lastUpdate = now
+                                    download.progress = ((currentCount * 100) / segments.size.coerceAtLeast(1)).coerceIn(0, 99)
                                     download.update(downloadedBytes.sum(), -1L, false)
                                     store.update(download)
                                     notifier.onProgressChange(download)
