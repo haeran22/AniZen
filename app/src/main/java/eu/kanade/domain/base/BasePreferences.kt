@@ -34,6 +34,11 @@ class BasePreferences(
         Preference.appStateKey("skipped_app_update"),
         "",
     )
+
+    fun autoCheckAppUpdates() = preferenceStore.getBoolean(
+        Preference.appStateKey("auto_check_app_updates"),
+        false,
+    )
     // ANZ <--
 
     enum class ExtensionInstaller(val titleRes: StringResource, val requiresSystemPermission: Boolean) {
