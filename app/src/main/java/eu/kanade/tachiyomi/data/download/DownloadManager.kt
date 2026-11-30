@@ -85,11 +85,17 @@ class DownloadManager(
      * Tells the downloader to begin downloads.
      */
     fun startDownloads() {
-        if (DownloadJob.isRunning(context)) {
-            downloader.start()
-        } else {
+        downloader.start()
+        if (!DownloadJob.isRunning(context)) {
             DownloadJob.start(context)
         }
+    }
+
+    fun retryDownload(download: Download) {
+        download.video = null
+        download.clearProgress()
+        download.status = Download.State.QUEUE
+        startDownloads()
     }
 
     /**
@@ -470,7 +476,7 @@ class DownloadManager(
     /**
      * Triggers the execution of the deletion of pending episodes.
      */
-        fun deletePendingEpisodes() {
+    fun deletePendingEpisodes() {
         val pendingEpisodes = pendingDeleter.getPendingEpisodes()
         for ((anime, episodes) in pendingEpisodes) {
             val source = sourceManager.getOrStub(anime.source)
