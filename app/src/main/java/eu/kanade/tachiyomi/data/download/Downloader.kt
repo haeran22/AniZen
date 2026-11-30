@@ -1646,8 +1646,6 @@ class Downloader(
                                 if (!res.isSuccessful) throw IOException("Segment failed: ${res.code}")
                                 var data = res.body?.bytes() ?: throw IOException("Empty segment")
 
-                                var data = res.body?.bytes() ?: throw IOException("Empty segment")
-
                                 coroutineContext.ensureActive()
 
                                 workerCipher?.let { cipher ->
