@@ -132,7 +132,7 @@ class DownloadPendingDeleter(
     /**
      * Returns a episode entry from a episode model.
      */
-    private fun Episode.toEntry() = EpisodeEntry(id, url, name, scanlator)
+    private fun Episode.toEntry() = EpisodeEntry(id, url, name, scanlator, episodeNumber)
 
     /**
      * Returns a anime model from a anime entry.
@@ -149,12 +149,14 @@ class DownloadPendingDeleter(
     /**
      * Returns a episode model from a episode entry.
      */
-    private fun EpisodeEntry.toModel() = Episode.create().copy(
+        private fun EpisodeEntry.toModel() = Episode.create().copy(
         id = id,
         url = url,
         name = name,
         scanlator = scanlator,
+        episodeNumber = episodeNumber,
     )
+
 
     /**
      * Class used to save an entry of episodes with their anime into preferences.
@@ -168,13 +170,15 @@ class DownloadPendingDeleter(
     /**
      * Class used to save an entry for an episode into preferences.
      */
-    @Serializable
+       @Serializable
     private data class EpisodeEntry(
         val id: Long,
         val url: String,
         val name: String,
         val scanlator: String? = null,
+        val episodeNumber: Double = -1.0,
     )
+
 
     /**
      * Class used to save an entry for an anime into preferences.
