@@ -99,6 +99,7 @@ class DownloadQueueScreenModel(
                     }
                     R.id.cancel_download -> cancel(listOf(item.download))
                     R.id.cancel_series -> cancel(headerItem.subItems.map { it.download })
+                    999901 -> downloadManager.retryDownload(item.download)
                 }
             }
         }
