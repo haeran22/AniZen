@@ -139,7 +139,7 @@ fun AppBar(
         modifier = modifier,
     ) {
         TopAppBar(
-            expandedHeight = 48.dp,
+            expandedHeight = 39.dp,
             navigationIcon = {
                 if (isActionMode) {
                     IconButton(onClick = onCancelActionMode) {
