@@ -96,11 +96,13 @@ class PlayerPreferences(
 
     fun enableCast() = preferenceStore.getBoolean("pref_enable_cast", false)
 
-    fun alwaysUseExternalPlayer() = preferenceStore.getBoolean(
+        fun alwaysUseExternalPlayer() = preferenceStore.getBoolean(
         "pref_always_use_external_player",
         false,
     )
     fun externalPlayerPreference() = preferenceStore.getString("external_player_preference", "")
+    fun externalPlayerSources() = preferenceStore.getStringSet("pref_external_player_sources", emptySet())
+
 
     fun useExternalDownloader() = preferenceStore.getBoolean("pref_use_external_downloader", false)
 
