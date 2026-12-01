@@ -462,6 +462,15 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
     ): Preference.PreferenceGroup {
         val alwaysUseExternalPlayer = playerPreferences.alwaysUseExternalPlayer()
         val externalPlayerPreference = playerPreferences.externalPlayerPreference()
+        val externalPlayerSources = playerPreferences.externalPlayerSources()
+
+        val sourceManager = remember { Injekt.get<tachiyomi.domain.source.service.SourceManager>() }
+        val sourcesMap = remember {
+            sourceManager.getCatalogueSources()
+                .sortedBy { it.name.lowercase() }
+                .associate { it.id.toString() to it.name }
+                .toPersistentMap()
+        }
 
         val pm = basePreferences.context.packageManager
         val installedPackages = pm.getInstalledPackages(0)
@@ -487,9 +496,16 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                     title = stringResource(MR.strings.pref_external_player_preference),
                     entries = (mapOf("" to "None") + packageNamesMap).toPersistentMap(),
                 ),
+                Preference.PreferenceItem.MultiSelectListPreference(
+                    pref = externalPlayerSources,
+                    title = "Reproductor externo por fuente",
+                    subtitle = "Abrir siempre en reproductor externo las fuentes seleccionadas",
+                    entries = sourcesMap,
+                ),
             ),
         )
     }
+
 
     @Suppress("SwallowedException", "TooGenericExceptionCaught")
     @Composable
