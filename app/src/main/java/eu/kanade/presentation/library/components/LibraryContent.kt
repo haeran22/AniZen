@@ -135,11 +135,11 @@ fun LibraryContent(
                 )
             }
 
-            if (useContainer) {
+                 if (useContainer) {
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 4.dp),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     tonalElevation = 2.dp,
@@ -149,6 +149,7 @@ fun LibraryContent(
             } else {
                 pagerContent()
             }
+
         }
 
         LaunchedEffect(pagerState.currentPage) {
