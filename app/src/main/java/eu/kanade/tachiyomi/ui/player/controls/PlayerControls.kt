@@ -441,12 +441,13 @@ fun PlayerControls(
                 val skipIntroButton by viewModel.skipIntroText.collectAsState()
                 val customButtonTitle by viewModel.primaryButtonTitle.collectAsState()
                 val actionButton = customButton
+                val introLength = remember { gesturePreferences.defaultIntroLength().get() }
 
                 AnimatedVisibility(
                     visible = (controlsShown || seekBarShown) &&
                         !areControlsLocked &&
                         !isLongPressing &&
-                        (skipIntroButton != null || (actionButton != null && customButtonTitle.isNotEmpty())),
+                        (skipIntroButton != null || (actionButton != null && customButtonTitle.isNotEmpty()) || introLength > 0),
                     enter = fadeIn(playerControlsEnterAnimationSpec()) +
                         expandVertically(expandFrom = Alignment.Bottom),
                     exit = fadeOut(playerControlsExitAnimationSpec()) +
@@ -469,8 +470,15 @@ fun PlayerControls(
                             onClick = { actionButton.execute(viewModel.mpv) },
                             onLongClick = { actionButton.executeLongPress(viewModel.mpv) },
                         )
+                    } else if (introLength > 0) {
+                        FilledControlsButton(
+                            text = "+${introLength}s",
+                            onClick = { viewModel.seekBy(introLength, precise = false) },
+                            onLongClick = { viewModel.seekBy(introLength, precise = false) },
+                        )
                     }
                 }
+
 
                 AnimatedVisibility(
                     visible = controlsShown && !areControlsLocked && !isLongPressing,
