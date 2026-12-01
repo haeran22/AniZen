@@ -118,8 +118,6 @@ fun AppBar(
     )
 }
 
-
-@Composable
 @Composable
 fun AppBar(
     // Title
