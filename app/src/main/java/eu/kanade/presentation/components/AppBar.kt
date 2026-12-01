@@ -139,6 +139,7 @@ fun AppBar(
         modifier = modifier,
     ) {
         TopAppBar(
+            expandedHeight = 48.dp,
             navigationIcon = {
                 if (isActionMode) {
                     IconButton(onClick = onCancelActionMode) {
@@ -159,9 +160,11 @@ fun AppBar(
                 containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
                     elevation = if (isActionMode) 3.dp else 0.dp,
                 ),
+                scrolledContainerColor = backgroundColor ?: Color.Transparent,
             ),
             scrollBehavior = scrollBehavior,
         )
+
     }
 }
 
