@@ -485,9 +485,10 @@ private fun AnimeAndSourceTitlesLarge(
     isRefreshing: Boolean,
 ) {
     Row(
+      // En AnimeAndSourceTitlesLarge y AnimeAndSourceTitlesSmall:
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, top = appBarPadding + 16.dp, end = 16.dp),
+            .padding(start = 16.dp, top = appBarPadding + 4.dp, end = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -541,9 +542,10 @@ private fun AnimeAndSourceTitlesSmall(
     isRefreshing: Boolean,
 ) {
     Row(
+        // En AnimeAndSourceTitlesLarge y AnimeAndSourceTitlesSmall:
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, top = appBarPadding + 16.dp, end = 16.dp),
+            .padding(start = 16.dp, top = appBarPadding + 4.dp, end = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
