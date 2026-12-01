@@ -1064,9 +1064,22 @@ class LibraryScreenModel(
         mutableState.update { it.copy(dialog = Dialog.SettingsSheet) }
     }
 
+    fun reindexDownloads() {
+        screenModelScope.launchIO {
+            tachiyomi.core.common.util.lang.withUIContext {
+                eu.kanade.tachiyomi.util.system.toast(context, "Reindexando descargas...")
+            }
+            downloadCache.invalidateCache()
+            tachiyomi.core.common.util.lang.withUIContext {
+                eu.kanade.tachiyomi.util.system.toast(context, "Descargas reindexadas")
+            }
+        }
+    }
+
     fun clearSelection() {
         mutableState.update { it.copy(selection = persistentListOf()) }
     }
+
 
     fun toggleSelection(anime: LibraryAnime) {
         mutableState.update { state ->
