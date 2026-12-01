@@ -224,7 +224,9 @@ class AnimeScreenModel(
     var autoTrackState = trackPreferences.autoUpdateTrackOnMarkRead().get()
 
     val showNextEpisodeAirTime = trackPreferences.showNextEpisodeAiringTime().get()
-    val alwaysUseExternalPlayer = playerPreferences.alwaysUseExternalPlayer().get()
+    val alwaysUseExternalPlayer: Boolean
+        get() = playerPreferences.alwaysUseExternalPlayer().get() ||
+            (anime?.source?.toString() in playerPreferences.externalPlayerSources().get())
     val useExternalDownloader = downloadPreferences.useExternalDownloader().get()
 
     val isUpdateIntervalEnabled =
