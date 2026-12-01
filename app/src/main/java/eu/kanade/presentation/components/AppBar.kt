@@ -120,6 +120,7 @@ fun AppBar(
 
 
 @Composable
+@Composable
 fun AppBar(
     // Title
     titleContent: @Composable () -> Unit,
@@ -137,12 +138,24 @@ fun AppBar(
 
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val statusBarHeight = remember(context, density) {
+        val resourceId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (resourceId > 0) {
+            with(density) { context.resources.getDimensionPixelSize(resourceId).toDp() }
+        } else {
+            24.dp
+        }
+    }
+
     Column(
-        modifier = modifier.statusBarsPadding(),
+        modifier = modifier.padding(top = statusBarHeight),
     ) {
         TopAppBar(
             expandedHeight = 44.dp,
             windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+
 
             navigationIcon = {
                 if (isActionMode) {
