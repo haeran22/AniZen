@@ -68,7 +68,6 @@ fun LibraryToolbar(
 }
 
 @Composable
-@Composable
 private fun LibraryRegularToolbar(
     title: LibraryToolbarTitle,
     hasFilters: Boolean,
