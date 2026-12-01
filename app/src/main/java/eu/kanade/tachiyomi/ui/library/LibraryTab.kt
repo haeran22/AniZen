@@ -216,13 +216,14 @@ data object LibraryTab : Tab {
                                 }
                             }
                         },
-                        onClickSyncNow = {
+                       onClickSyncNow = {
                             if (!SyncDataJob.isRunning(context)) {
                                 SyncDataJob.startNow(context)
                             } else {
                                 context.toast(SYMR.strings.sync_in_progress)
                             }
                         },
+                        onClickReindexDownloads = screenModel::reindexDownloads,
                         searchQuery = state.searchQuery,
                         onSearchQueryChange = screenModel::search,
                         scrollBehavior = scrollBehavior.takeIf { !tabVisible }, // For scroll overlay when no tab
