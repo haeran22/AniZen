@@ -2785,27 +2785,26 @@ anime.editCover(Injekt.get<tachiyomi.source.localanime.image.LocalAnimeSourceCov
     suspend fun aniSkipResponse(playerDuration: Int?): List<TimeStamp>? {
         val animeId = anime?.id ?: return null
         val trackerManager = Injekt.get<TrackerManager>()
-        var malId: Long?
         val episodeNumber = currentEpisode.value?.episode_number?.toInt() ?: return null
-        if (getTracks.await(animeId).isEmpty()) {
+        val tracks = getTracks.await(animeId)
+        if (tracks.isEmpty()) {
             logcat { "AniSkip: No tracks found for anime $animeId" }
             return null
         }
 
-        getTracks.await(animeId).forEach { track ->
-            val tracker = trackerManager.get(track.trackerId)
-            malId = when (tracker) {
-                is MyAnimeList -> track.remoteId
-                is Anilist -> AniSkipApi().getMalIdFromAL(track.remoteId)
+        val malId = tracks.firstNotNullOfOrNull { track ->
+            when (trackerManager.get(track.trackerId)) {
+                is MyAnimeList -> track.remoteId.takeIf { it > 0L }
+                is Anilist -> AniSkipApi().getMalIdFromAL(track.remoteId).takeIf { it > 0L }
                 else -> null
             }
-            val duration = playerDuration ?: return null
-            return malId?.let {
-                AniSkipApi().getResult(it.toInt(), episodeNumber, duration.toLong())
-            }
-        }
-        return null
+        } ?: return null
+
+        val durationSec = (playerDuration ?: duration.value ?: 0).coerceAtLeast(0).toLong()
+        return AniSkipApi().getResult(malId.toInt(), episodeNumber, durationSec)
+            ?: if (durationSec > 0L) AniSkipApi().getResult(malId.toInt(), episodeNumber, 0L) else null
     }
+
 
     val introSkipEnabled = playerPreferences.enableSkipIntro().get()
     private val autoSkip = playerPreferences.autoSkipIntro().get()
