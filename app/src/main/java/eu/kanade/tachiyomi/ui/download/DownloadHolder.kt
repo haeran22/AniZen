@@ -122,6 +122,10 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
                     // ANZ <--
                     append("\n")
                 }
+                                Download.State.ERROR -> {
+                    append("Error • Toca el menú para reintentar\n")
+                }
+
                 else -> {
                     // Line 1: Progress & Size
                     // ANZ -->
@@ -209,7 +213,7 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
         view.popupMenu(
             menuRes = R.menu.download_single,
             initMenu = {
-                if (download.status == Download.State.ERROR) {
+                 if (download.status == Download.State.ERROR) {
                     add(0, 999901, 0, "Reintentar")
                 }
                 val header = (adapter.getItem(bindingAdapterPosition) as? DownloadItem)?.header
