@@ -625,7 +625,7 @@ class MainActivity : BaseActivity() {
 
         private var externalPlayerResult: ActivityResultLauncher<Intent>? = null
 
-        suspend fun startPlayerActivity(
+             suspend fun startPlayerActivity(
             context: Context,
             animeId: Long,
             episodeId: Long,
@@ -635,8 +635,21 @@ class MainActivity : BaseActivity() {
             videoIndex: Int = -1,
             hosterList: List<Hoster>? = null,
         ) {
+         val playerPreferences = Injekt.get<eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences>()
+          val getAnime = Injekt.get<tachiyomi.domain.anime.interactor.GetAnime>()
+          val anime = getAnime.await(animeId)
+          val isSourceExternal = anime != null &&
+              anime.source.toString() in playerPreferences.externalPlayerSources().get()
+          val effectiveExtPlayer = if (isSourceExternal && !playerPreferences.alwaysUseExternalPlayer().get()) {
+              !extPlayer
+          } else {
+              extPlayer
+          }
+
+
             val isTv = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-            if (extPlayer && !isTv) {
+            if (effectiveExtPlayer && !isTv) {
+
                 val intent = try {
                     ExternalIntents.newIntent(context, animeId, episodeId, video)
                 } catch (e: Exception) {
