@@ -31,6 +31,7 @@ fun LibraryToolbar(
     hasActiveFilters: Boolean,
     selectedCount: Int,
     title: LibraryToolbarTitle,
+    onClickReindexDownloads: () -> Unit = {},
     onClickUnselectAll: () -> Unit,
     onClickSelectAll: () -> Unit,
     onClickInvertSelection: () -> Unit,
@@ -60,11 +61,13 @@ fun LibraryToolbar(
         onClickGlobalUpdate = onClickGlobalUpdate,
         onClickOpenRandomEntry = onClickOpenRandomEntry,
         onClickSyncNow = onClickSyncNow,
+         onClickReindexDownloads = onClickReindexDownloads,
         scrollBehavior = scrollBehavior,
         navigateUp = navigateUp,
     )
 }
 
+@Composable
 @Composable
 private fun LibraryRegularToolbar(
     title: LibraryToolbarTitle,
@@ -76,6 +79,7 @@ private fun LibraryRegularToolbar(
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomEntry: () -> Unit,
     onClickSyncNow: () -> Unit,
+    onClickReindexDownloads: () -> Unit = {},
     scrollBehavior: TopAppBarScrollBehavior?,
     navigateUp: (() -> Unit)?,
 ) {
@@ -125,6 +129,10 @@ private fun LibraryRegularToolbar(
                     AppBar.OverflowAction(
                         title = stringResource(SYMR.strings.sync_library),
                         onClick = onClickSyncNow,
+                    ),
+                    AppBar.OverflowAction(
+                        title = "Reindexar descargas",
+                        onClick = onClickReindexDownloads,
                     ),
                 ),
             )
