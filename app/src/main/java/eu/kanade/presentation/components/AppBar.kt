@@ -46,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -117,6 +118,7 @@ fun AppBar(
     )
 }
 
+
 @Composable
 fun AppBar(
     // Title
@@ -136,13 +138,13 @@ fun AppBar(
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
     Column(
-        modifier = modifier,
+        modifier = modifier.statusBarsPadding(),
     ) {
-              TopAppBar(
-            expandedHeight = 40.dp,
+        TopAppBar(
+            expandedHeight = 44.dp,
             windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-            navigationIcon = {
 
+            navigationIcon = {
                 if (isActionMode) {
                     IconButton(onClick = onCancelActionMode) {
                         Icon(
@@ -166,7 +168,6 @@ fun AppBar(
             ),
             scrollBehavior = scrollBehavior,
         )
-
     }
 }
 
