@@ -1064,17 +1064,20 @@ class LibraryScreenModel(
         mutableState.update { it.copy(dialog = Dialog.SettingsSheet) }
     }
 
-    fun reindexDownloads() {
+      fun reindexDownloads() {
         screenModelScope.launchIO {
             tachiyomi.core.common.util.lang.withUIContext {
-                eu.kanade.tachiyomi.util.system.toast(context, "Reindexando descargas...")
+                eu.kanade.tachiyomi.util.system.toast.let {
+                    android.widget.Toast.makeText(context, "Reindexando descargas...", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
             downloadCache.invalidateCache()
             tachiyomi.core.common.util.lang.withUIContext {
-                eu.kanade.tachiyomi.util.system.toast(context, "Descargas reindexadas")
+                android.widget.Toast.makeText(context, "Descargas reindexadas", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }
+
 
     fun clearSelection() {
         mutableState.update { it.copy(selection = persistentListOf()) }
