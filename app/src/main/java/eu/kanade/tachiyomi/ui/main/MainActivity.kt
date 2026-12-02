@@ -165,7 +165,6 @@ class MainActivity : BaseActivity() {
         }
 
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
-        e        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
