@@ -366,21 +366,22 @@ fun LocalMetadataSearchDialog(
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
-                            if (meta.studio.isNotBlank()) {
+                                                       if (meta.studio.isNotBlank()) {
                                 Text(
                                     text = "Estudio: ${meta.studio}",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
-                            if (meta.bangumiSubjectId != null) {
+                            if (meta.bangumiId != null) {
                                 Text(
-                                    text = "Bangumi ID: #${meta.bangumiSubjectId}",
+                                    text = "Bangumi ID: #${meta.bangumiId}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                             Text(
                                 text = "Episodios listos: ${meta.episodes.size} (sin descripción)",
+
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
