@@ -147,13 +147,12 @@ fun AppBar(
         }
     }
 
-    Column(
-        modifier = modifier.padding(top = statusBarHeight),
+        Column(
+        modifier = modifier,
     ) {
         TopAppBar(
             expandedHeight = 44.dp,
             windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-
 
             navigationIcon = {
                 if (isActionMode) {
