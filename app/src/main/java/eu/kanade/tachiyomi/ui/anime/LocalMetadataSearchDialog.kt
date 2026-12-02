@@ -327,26 +327,55 @@ fun LocalMetadataSearchDialog(
                         }
                     }
 
-                    // Origen de carátula
+                           // Origen de carátula + botón Solo Cover
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FilterChip(
                             selected = coverSource == "bangumi",
                             onClick = { coverSource = "bangumi" },
                             enabled = !meta.bangumiCoverUrl.isNullOrBlank(),
-                            label = { Text("Cover: Bangumi") },
+                            label = { Text("Bangumi") },
                         )
                         FilterChip(
                             selected = coverSource == "tmdb",
                             onClick = { coverSource = "tmdb" },
                             enabled = !meta.tmdbCoverUrl.isNullOrBlank(),
-                            label = { Text("Cover: TMDB") },
+                            label = { Text("TMDB") },
                         )
+                        OutlinedButton(
+                            enabled = !isSaving && !activeCoverUrl.isNullOrBlank(),
+                            onClick = {
+                                scope.launch {
+                                    isSaving = true
+                                    val res = LocalMetadataFetcher.saveFilesToAnimeDir(
+                                        anime = anime,
+                                        episodes = emptyList(),
+                                        coverUrl = activeCoverUrl,
+                                    )
+                                    isSaving = false
+                                    res.onSuccess {
+                                        context.toast("cover.data guardado (sin JSON)")
+                                    }.onFailure { err ->
+                                        context.toast("Error guardando cover: ${err.message}")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = "Solo Cover",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
 
-                    // Selector de temporada + campo numérico editable
+
+                                      // Selector de temporada + desplegable con todas las temporadas
+                    var seasonDropdownExpanded by remember { mutableStateOf(false) }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -356,35 +385,57 @@ fun LocalMetadataSearchDialog(
                             value = selectedSeason.toString(),
                             onValueChange = { input ->
                                 val num = input.filter { it.isDigit() }.toIntOrNull()
-                                if (num != null && num > 0) {
+                                if (num != null && num >= 0) {
                                     selectedSeason = num
                                 } else if (input.isEmpty()) {
                                     selectedSeason = 1
                                 }
                             },
-                            modifier = Modifier.width(120.dp),
+                            modifier = Modifier.width(105.dp),
                             singleLine = true,
                             label = { Text("Temporada") },
                         )
 
                         if (meta.seasons.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                meta.seasons.take(4).forEach { s ->
-                                    FilterChip(
-                                        selected = selectedSeason == s.seasonNumber,
-                                        onClick = {
-                                            selectedSeason = s.seasonNumber
-                                            loadDetailsFor(selectedItem!!, s.seasonNumber)
-                                        },
-                                        label = { Text("T${s.seasonNumber}") },
+                            Box(modifier = Modifier.weight(1f)) {
+                                OutlinedButton(
+                                    onClick = { seasonDropdownExpanded = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    val currentLabel = meta.seasons.firstOrNull { it.seasonNumber == selectedSeason }
+                                        ?.let { "T${it.seasonNumber} · ${it.name}" }
+                                        ?: "Temporada $selectedSeason"
+                                    Text(
+                                        text = "$currentLabel ▼",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
+                                }
+                                androidx.compose.material3.DropdownMenu(
+                                    expanded = seasonDropdownExpanded,
+                                    onDismissRequest = { seasonDropdownExpanded = false },
+                                ) {
+                                    meta.seasons.forEach { s ->
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = "T${s.seasonNumber} · ${s.name} (${s.episodeCount} ep.)",
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            },
+                                            onClick = {
+                                                seasonDropdownExpanded = false
+                                                selectedSeason = s.seasonNumber
+                                                loadDetailsFor(selectedItem!!, s.seasonNumber)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+
 
 
                     // Búsqueda manual de portada en Bangumi
