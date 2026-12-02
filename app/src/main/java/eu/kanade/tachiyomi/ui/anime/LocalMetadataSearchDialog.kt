@@ -601,11 +601,12 @@ fun LocalMetadataSearchDialog(
                                         }
                                     }
                                 }
+                            }
                         }
                     }
                 }
-            }
         },
+
          confirmButton = {
             if (resolvedMetadata != null) {
                 Button(
