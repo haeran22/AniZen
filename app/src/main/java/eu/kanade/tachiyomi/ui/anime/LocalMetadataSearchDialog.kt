@@ -186,193 +186,286 @@ fun LocalMetadataSearchDialog(
                     }
                 }
 
-                // Tipo e Idioma
+                             // Fila única de desplegables: Tipo | Idioma | Formato de Título
+                var typeMenuExpanded by remember { mutableStateOf(false) }
+                var langMenuExpanded by remember { mutableStateOf(false) }
+                var titleMenuExpanded by remember { mutableStateOf(false) }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                                        FilterChip(
-                        selected = mediaType == "tv",
-                        onClick = {
-                            mediaType = "tv"
-                            if (selectedSeason == 1000) selectedSeason = detectedSeason ?: 1
-                            runSearch()
-                        },
-                        label = { Text("Serie (TV)") },
-                    )
-                    FilterChip(
-                        selected = mediaType == "movie",
-                        onClick = {
-                            mediaType = "movie"
-                            selectedSeason = 1000
-                            runSearch()
-                        },
-                        label = { Text("Película") },
-                    )
-
-                    Spacer(Modifier.width(4.dp))
-                    FilterChip(
-                        selected = language == "es-MX",
-                        onClick = {
-                            language = "es-MX"
-                            selectedItem?.let { loadDetailsFor(it, selectedSeason) }
-                        },
-                        label = { Text("es-MX") },
-                    )
-                    FilterChip(
-                        selected = language == "es-ES",
-                        onClick = {
-                            language = "es-ES"
-                            selectedItem?.let { loadDetailsFor(it, selectedSeason) }
-                        },
-                        label = { Text("es-ES") },
-                    )
-                }
-
-                // Formato de título
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    FilterChip(
-                        selected = titleFormat == "romaji",
-                        onClick = { titleFormat = "romaji" },
-                        label = { Text("Romaji") },
-                    )
-                    FilterChip(
-                        selected = titleFormat == "es",
-                        onClick = { titleFormat = "es" },
-                        label = { Text("Español") },
-                    )
-                    FilterChip(
-                        selected = titleFormat == "native",
-                        onClick = { titleFormat = "native" },
-                        label = { Text("Nativo") },
-                    )
-                }
-
-                if (isSearching || isLoadingDetails) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                } else if (resolvedMetadata != null && selectedItem != null) {
-                    val meta = resolvedMetadata!!
-                    val chosenTitle = when (titleFormat) {
-                        "native" -> meta.titleNative.ifBlank { meta.titleRomaji.ifBlank { meta.titleEs } }
-                        "es" -> meta.titleEs.ifBlank { meta.titleRomaji.ifBlank { meta.titleNative } }
-                        else -> meta.titleRomaji.ifBlank { meta.titleEs.ifBlank { meta.titleNative } }
-                    }
-                    val activeCoverUrl = if (coverSource == "bangumi" && !meta.bangumiCoverUrl.isNullOrBlank()) {
-                        meta.bangumiCoverUrl
-                    } else {
-                        meta.tmdbCoverUrl
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            resolvedMetadata = null
-                            selectedItem = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("← Volver a resultados")
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        AsyncImage(
-                            model = activeCoverUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .width(84.dp)
-                                .height(124.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
+                    // 1. Tipo (Serie / Película)
+                    Box(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { typeMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
                             Text(
-                                text = chosenTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
+                                text = if (mediaType == "movie") "Película ▼" else "Serie ▼",
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                                                Text(
-                                text = "Autor: ${meta.author.ifBlank { "—" }}",
-                                style = MaterialTheme.typography.bodySmall,
+                        }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = typeMenuExpanded,
+                            onDismissRequest = { typeMenuExpanded = false },
+                        ) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Serie (TV)") },
+                                onClick = {
+                                    typeMenuExpanded = false
+                                    mediaType = "tv"
+                                    if (selectedSeason == 1000) selectedSeason = detectedSeason ?: 1
+                                    runSearch()
+                                },
                             )
-                            Text(
-                                text = "Estudio: ${meta.studio.ifBlank { "—" }}",
-                                style = MaterialTheme.typography.bodySmall,
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Película") },
+                                onClick = {
+                                    typeMenuExpanded = false
+                                    mediaType = "movie"
+                                    selectedSeason = 1000
+                                    runSearch()
+                                },
                             )
+                        }
+                    }
 
+                    // 2. Idioma (es-MX / es-ES)
+                    Box(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { langMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
                             Text(
-                                text = if (meta.bangumiId != null) "Bangumi ID: #${meta.bangumiId}" else "Bangumi: sin coincidencia",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                text = "$language ▼",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            if (meta.episodes.isNotEmpty()) {
-                                Text(
-                                    text = "Episodios listos: ${meta.episodes.size} (sin descripción)",
-                                    style = MaterialTheme.typography.bodySmall,
+                        }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = langMenuExpanded,
+                            onDismissRequest = { langMenuExpanded = false },
+                        ) {
+                            listOf("es-MX" to "es-MX", "es-ES" to "es-ES").forEach { (code, label) ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        langMenuExpanded = false
+                                        language = code
+                                        selectedItem?.let { loadDetailsFor(it, selectedSeason) }
+                                    },
                                 )
                             }
                         }
                     }
 
-                           // Origen de carátula + botón Solo Cover
+                    // 3. Formato de título (Romaji / Español / Nativo)
+                    Box(modifier = Modifier.weight(1f)) {
+                        val titleLabel = when (titleFormat) {
+                            "es" -> "Español"
+                            "native" -> "Nativo"
+                            else -> "Romaji"
+                        }
+                        OutlinedButton(
+                            onClick = { titleMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = "$titleLabel ▼",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = titleMenuExpanded,
+                            onDismissRequest = { titleMenuExpanded = false },
+                        ) {
+                            listOf(
+                                "romaji" to "Romaji",
+                                "es" to "Español",
+                                "native" to "Nativo",
+                            ).forEach { (key, label) ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        titleMenuExpanded = false
+                                        titleFormat = key
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+
+                                              // Fila única: Desplegable Origen de Cover + Split Button individual
+                    var coverMenuExpanded by remember { mutableStateOf(false) }
+                    var singleActionMode by remember { mutableStateOf("cover") } // "cover", "details", "episodes"
+                    var splitMenuExpanded by remember { mutableStateOf(false) }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FilterChip(
-                            selected = coverSource == "bangumi",
-                            onClick = { coverSource = "bangumi" },
-                            enabled = !meta.bangumiCoverUrl.isNullOrBlank(),
-                            label = { Text("Bangumi") },
-                        )
-                        FilterChip(
-                            selected = coverSource == "tmdb",
-                            onClick = { coverSource = "tmdb" },
-                            enabled = !meta.tmdbCoverUrl.isNullOrBlank(),
-                            label = { Text("TMDB") },
-                        )
-                        OutlinedButton(
-                            enabled = !isSaving && !activeCoverUrl.isNullOrBlank(),
-                            onClick = {
-                                scope.launch {
-                                    isSaving = true
-                                    val res = LocalMetadataFetcher.saveFilesToAnimeDir(
-                                        anime = anime,
-                                        episodes = emptyList(),
-                                        coverUrl = activeCoverUrl,
-                                    )
-                                    isSaving = false
-                                    res.onSuccess {
-                                        context.toast("cover.data guardado (sin JSON)")
-                                    }.onFailure { err ->
-                                        context.toast("Error guardando cover: ${err.message}")
-                                    }
+                        // Desplegable Cover: Bangumi / TMDB
+                        Box(modifier = Modifier.weight(0.45f)) {
+                            OutlinedButton(
+                                onClick = { coverMenuExpanded = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text(
+                                    text = if (coverSource == "bangumi") "Bangumi ▼" else "TMDB ▼",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = coverMenuExpanded,
+                                onDismissRequest = { coverMenuExpanded = false },
+                            ) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Cover: Bangumi") },
+                                    enabled = !meta.bangumiCoverUrl.isNullOrBlank(),
+                                    onClick = {
+                                        coverMenuExpanded = false
+                                        coverSource = "bangumi"
+                                    },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Cover: TMDB") },
+                                    enabled = !meta.tmdbCoverUrl.isNullOrBlank(),
+                                    onClick = {
+                                        coverMenuExpanded = false
+                                        coverSource = "tmdb"
+                                    },
+                                )
+                            }
+                        }
+
+                        // Split Button: Acción rápida + desplegable
+                        Box(modifier = Modifier.weight(0.55f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val actionLabel = when (singleActionMode) {
+                                    "details" -> "Solo Details"
+                                    "episodes" -> "Solo Episodes"
+                                    else -> "Solo Cover"
                                 }
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                text = "Solo Cover",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                                val actionEnabled = !isSaving && when (singleActionMode) {
+                                    "details" -> true
+                                    "episodes" -> meta.episodes.isNotEmpty()
+                                    else -> !activeCoverUrl.isNullOrBlank()
+                                }
+
+                                OutlinedButton(
+                                    enabled = actionEnabled,
+                                    onClick = {
+                                        scope.launch {
+                                            isSaving = true
+                                            val validSeason = selectedSeason.coerceAtLeast(1)
+                                            when (singleActionMode) {
+                                                "details" -> {
+                                                    val res = LocalMetadataFetcher.saveDetailsJson(
+                                                        anime = anime,
+                                                        title = chosenTitle,
+                                                        author = meta.author.ifBlank { meta.studio },
+                                                        artist = meta.studio,
+                                                        description = meta.description,
+                                                        genres = meta.genres,
+                                                        status = meta.status,
+                                                        season = validSeason,
+                                                    )
+                                                    AnimeSeasonStore.setSeason(context, anime, validSeason)
+                                                    res.onSuccess {
+                                                        context.toast("details.json guardado")
+                                                        onApplyMetadata(
+                                                            chosenTitle,
+                                                            meta.author.ifBlank { meta.studio },
+                                                            meta.studio,
+                                                            meta.description,
+                                                            meta.genres,
+                                                            meta.status,
+                                                            false,
+                                                            validSeason,
+                                                        )
+                                                    }.onFailure { err ->
+                                                        context.toast("Error: ${err.message}")
+                                                    }
+                                                }
+                                                "episodes" -> {
+                                                    val res = LocalMetadataFetcher.saveEpisodesOnly(
+                                                        anime = anime,
+                                                        episodes = meta.episodes,
+                                                    )
+                                                    res.onSuccess { msg -> context.toast(msg) }
+                                                        .onFailure { err -> context.toast("Error: ${err.message}") }
+                                                }
+                                                else -> {
+                                                    val res = LocalMetadataFetcher.saveFilesToAnimeDir(
+                                                        anime = anime,
+                                                        episodes = emptyList(),
+                                                        coverUrl = activeCoverUrl,
+                                                    )
+                                                    res.onSuccess { context.toast("cover.data guardado") }
+                                                        .onFailure { err -> context.toast("Error: ${err.message}") }
+                                                }
+                                            }
+                                            isSaving = false
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 4.dp, bottomEnd = 4.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        text = actionLabel,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    enabled = !isSaving,
+                                    onClick = { splitMenuExpanded = true },
+                                    shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                ) {
+                                    Text("▼")
+                                }
+                            }
+
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = splitMenuExpanded,
+                                onDismissRequest = { splitMenuExpanded = false },
+                            ) {
+                                 androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Solo Details (details.json)") },
+                                    onClick = {
+                                        singleActionMode = "details"
+                                        splitMenuExpanded = false
+                                    },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Solo Episodes (episodes.json)") },
+                                    onClick = {
+                                        singleActionMode = "episodes"
+                                        splitMenuExpanded = false
+                                    },
+                                )
+                            }
                         }
                     }
-
 
                                       // Selector de temporada + desplegable con todas las temporadas
                     var seasonDropdownExpanded by remember { mutableStateOf(false) }
