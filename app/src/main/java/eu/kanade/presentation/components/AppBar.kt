@@ -147,15 +147,16 @@ fun AppBar(
         }
     }
 
-        Column(
+           Column(
         modifier = modifier,
     ) {
         TopAppBar(
             expandedHeight = 44.dp,
-            windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+            windowInsets = TopAppBarDefaults.windowInsets,
 
             navigationIcon = {
                 if (isActionMode) {
+
                     IconButton(onClick = onCancelActionMode) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
