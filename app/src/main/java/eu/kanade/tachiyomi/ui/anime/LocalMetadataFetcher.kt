@@ -543,6 +543,22 @@ object LocalMetadataFetcher {
         }
     }
 
+    suspend fun saveEpisodesOnly(
+        anime: Anime,
+        episodes: List<EpisodeDetails>,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val animeDir = fileSystem.getAnimeDirectory(anime.url)
+                ?: throw IllegalStateException("No se encontró la carpeta local del anime: ${anime.url}")
+            if (episodes.isEmpty()) {
+                throw IllegalStateException("No hay episodios disponibles para guardar")
+            }
+            val jsonText = json.encodeToString(episodes)
+            writeBytesToUniFile(animeDir, "episodes.json", jsonText.toByteArray(Charsets.UTF_8))
+            "episodes.json guardado (${episodes.size} ep.)"
+        }
+    }
+    
     private fun writeBytesToUniFile(dir: UniFile, filename: String, bytes: ByteArray) {
         dir.findFile(filename)?.delete()
         val target = dir.createFile(filename)
