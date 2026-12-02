@@ -552,10 +552,13 @@ private fun AnimeAndSourceTitlesSmall(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+             val uiPreferences = remember { Injekt.get<eu.kanade.domain.ui.UiPreferences>() }
+        val coverScalePercent by uiPreferences.animeDetailsCoverScale().collectAsState()
+        val coverScale = (coverScalePercent / 100f).coerceIn(0.5f, 2.0f)
         val (entry, ratio) = AnimeCover.getEntry(anime.id)
         entry(
             modifier = Modifier
-                .width(if (entry == AnimeCover.Panorama) 140.dp else 100.dp)
+                .width((if (entry == AnimeCover.Panorama) 140.dp else 100.dp) * coverScale)
                 .tvFocusHighlight(
                     shape = MaterialTheme.shapes.medium,
                     borderWidth = 2.5.dp,
@@ -566,6 +569,8 @@ private fun AnimeAndSourceTitlesSmall(
             onClick = onCoverClick,
             ratio = ratio,
             shouldExtractColor = true,
+        )
+
         )
         Column(
             modifier = Modifier.weight(1f),
