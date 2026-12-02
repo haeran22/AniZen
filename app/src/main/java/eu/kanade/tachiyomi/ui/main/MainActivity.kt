@@ -165,6 +165,7 @@ class MainActivity : BaseActivity() {
         }
 
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        e        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -173,12 +174,14 @@ class MainActivity : BaseActivity() {
         setComposeContent {
             val context = LocalContext.current
 
+            val incognito by preferences.incognitoMode().collectAsState()
             val downloadOnly by preferences.downloadedOnly().collectAsState()
             // ANZ -->
             val indexingAnime by remember {
                 flow {
                     val cache = withContext(Dispatchers.IO) { downloadCache }
                     emitAll(cache.isInitializing)
+
                 }
             }.collectAsState(initial = false)
 
