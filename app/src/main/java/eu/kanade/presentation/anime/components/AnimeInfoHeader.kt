@@ -570,8 +570,6 @@ private fun AnimeAndSourceTitlesSmall(
             ratio = ratio,
             shouldExtractColor = true,
         )
-
-        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
