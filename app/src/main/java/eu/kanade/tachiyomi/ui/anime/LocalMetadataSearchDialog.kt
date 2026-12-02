@@ -601,7 +601,6 @@ fun LocalMetadataSearchDialog(
                                         }
                                     }
                                 }
-                            }
                         }
                     }
                 }
