@@ -304,7 +304,87 @@ fun LocalMetadataSearchDialog(
                 }
 
 
-                                              // Fila única: Desplegable Origen de Cover + Split Button individual
+                if (isSearching || isLoadingDetails) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                } else if (resolvedMetadata != null) {
+                    val meta = resolvedMetadata!!
+                    val chosenTitle = when (titleFormat) {
+                        "native" -> meta.titleNative.ifBlank { meta.titleRomaji.ifBlank { meta.titleEs } }
+                        "es" -> meta.titleEs.ifBlank { meta.titleRomaji.ifBlank { meta.titleNative } }
+                        else -> meta.titleRomaji.ifBlank { meta.titleEs.ifBlank { meta.titleNative } }
+                    }
+                    val activeCoverUrl = if (coverSource == "bangumi" && !meta.bangumiCoverUrl.isNullOrBlank()) {
+                        meta.bangumiCoverUrl
+                    } else {
+                        meta.tmdbCoverUrl
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            resolvedMetadata = null
+                            selectedItem = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("← Volver a resultados")
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AsyncImage(
+                            model = activeCoverUrl,
+                            contentDescription = chosenTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(84.dp)
+                                .height(124.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = chosenTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (meta.author.isNotBlank()) {
+                                Text(
+                                    text = "Autor: ${meta.author}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (meta.studio.isNotBlank()) {
+                                Text(
+                                    text = "Estudio: ${meta.studio}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (meta.bangumiSubjectId != null) {
+                                Text(
+                                    text = "Bangumi ID: #${meta.bangumiSubjectId}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Text(
+                                text = "Episodios listos: ${meta.episodes.size} (sin descripción)",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                     var coverMenuExpanded by remember { mutableStateOf(false) }
                     var singleActionMode by remember { mutableStateOf("cover") } // "cover", "details", "episodes"
                     var splitMenuExpanded by remember { mutableStateOf(false) }
@@ -445,12 +525,20 @@ fun LocalMetadataSearchDialog(
                                 }
                             }
 
-                            androidx.compose.material3.DropdownMenu(
+                                                       androidx.compose.material3.DropdownMenu(
                                 expanded = splitMenuExpanded,
                                 onDismissRequest = { splitMenuExpanded = false },
                             ) {
-                                 androidx.compose.material3.DropdownMenuItem(
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Solo Cover (cover.data)") },
+                                    onClick = {
+                                        singleActionMode = "cover"
+                                        splitMenuExpanded = false
+                                    },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Solo Details (details.json)") },
+
                                     onClick = {
                                         singleActionMode = "details"
                                         splitMenuExpanded = false
@@ -593,7 +681,7 @@ fun LocalMetadataSearchDialog(
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            Text(
+                                                     Text(
                                                 text = item.year,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -605,7 +693,9 @@ fun LocalMetadataSearchDialog(
                         }
                     }
                 }
+            }
         },
+
 
          confirmButton = {
             if (resolvedMetadata != null) {
