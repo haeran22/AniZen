@@ -78,8 +78,15 @@ object LocalMetadataFetcher {
         val aired: String?,
     )
 
-    private val client by lazy { Injekt.get<NetworkHelper>().client }
-    private val fileSystem by lazy { Injekt.get<LocalAnimeSourceFileSystem>() }
+      private val client by lazy { Injekt.get<NetworkHelper>().client }
+    private val defaultFileSystem by lazy { Injekt.get<LocalAnimeSourceFileSystem>() }
+
+    private fun resolveAnimeDir(anime: Anime): UniFile? {
+        val sourceManager = Injekt.get<tachiyomi.domain.source.service.SourceManager>()
+        val localSource = sourceManager.get(anime.source) as? tachiyomi.source.localanime.LocalAnimeSource
+        return (localSource?.fileSystem ?: defaultFileSystem).getAnimeDirectory(anime.url)
+    }
+
     private val json by lazy {
         Json {
             ignoreUnknownKeys = true
@@ -150,6 +157,9 @@ object LocalMetadataFetcher {
         val genres = data["genres"]?.jsonArray?.mapNotNull {
             it.jsonObject["name"]?.jsonPrimitive?.content
         }.orEmpty()
+        val isAnimation = data["genres"]?.jsonArray?.any {
+            it.jsonObject["id"]?.jsonPrimitive?.intOrNull == 16
+        } == true
 
         var overview = data["overview"]?.jsonPrimitive?.content.orEmpty()
                 val tmdbCreators = data["created_by"]?.jsonArray?.mapNotNull {
@@ -203,19 +213,19 @@ object LocalMetadataFetcher {
                 ?: 1
         }
 
-        val baseAni = fetchAniListMedia(listOf(origTitle, esTitle))
+              val baseAni = if (isAnimation) fetchAniListMedia(listOf(origTitle, esTitle)) else null
         val baseRomaji = baseAni?.romaji ?: origTitle.ifBlank { esTitle }
         val baseNative = baseAni?.native ?: origTitle
         val baseAniStudio = baseAni?.studio.orEmpty()
         val baseAniAuthor = baseAni?.author.orEmpty()
 
         if (isMovie || validSeasons.isEmpty()) {
-            val bgmQueries = if (!manualBangumiQuery.isNullOrBlank()) {
-                listOf(manualBangumiQuery)
-            } else {
-                listOf(baseNative, origTitle, baseRomaji)
+            val bgmQueries = when {
+                !manualBangumiQuery.isNullOrBlank() -> listOf(manualBangumiQuery)
+                isAnimation -> listOf(baseNative, origTitle, baseRomaji)
+                else -> emptyList()
             }
-            val bgmHit = searchBangumiCover(bgmQueries)
+            val bgmHit = if (bgmQueries.isNotEmpty()) searchBangumiCover(bgmQueries) else null
 
                   return@withContext ResolvedMetadata(
               titleRomaji = baseRomaji,
@@ -300,12 +310,11 @@ object LocalMetadataFetcher {
         val maxSeason = validSeasons.filter { it.seasonNumber > 0 }.maxOfOrNull { it.seasonNumber } ?: targetSeason
         val seasonStatus = if (targetSeason in 1 until maxSeason) SAnime.COMPLETED else baseStatus
 
-        val bgmQueries = if (!manualBangumiQuery.isNullOrBlank()) {
-            listOf(manualBangumiQuery)
-        } else if (targetSeason <= 1) {
-            listOf(seasonNative, origTitle, seasonRomaji)
-        } else {
-            listOf(
+        val bgmQueries = when {
+            !manualBangumiQuery.isNullOrBlank() -> listOf(manualBangumiQuery)
+            !isAnimation -> emptyList()
+            targetSeason <= 1 -> listOf(seasonNative, origTitle, seasonRomaji)
+            else -> listOf(
                 seasonNative,
                 "$baseNative 第${targetSeason}期",
                 "$baseNative $targetSeason",
@@ -314,7 +323,7 @@ object LocalMetadataFetcher {
                 "$baseRomaji Season $targetSeason",
             )
         }
-        val bgmHit = searchBangumiCover(bgmQueries)
+        val bgmHit = if (bgmQueries.isNotEmpty()) searchBangumiCover(bgmQueries) else null
 
         val episodesList = if (rawEpArray.isNotEmpty()) {
             rawEpArray.mapIndexedNotNull { idx, epEl ->
@@ -495,7 +504,7 @@ object LocalMetadataFetcher {
         season: Int? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val animeDir = fileSystem.getAnimeDirectory(anime.url)
+val animeDir = resolveAnimeDir(anime)
                 ?: throw IllegalStateException("No se encontró la carpeta local del anime: ${anime.url}")
 
             val detailsObj = buildJsonObject {
@@ -524,7 +533,7 @@ object LocalMetadataFetcher {
         coverUrl: String?,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val animeDir = fileSystem.getAnimeDirectory(anime.url)
+val animeDir = resolveAnimeDir(anime)
                 ?: throw IllegalStateException("No se encontró la carpeta local del anime: ${anime.url}")
 
             if (episodes.isNotEmpty()) {
@@ -548,7 +557,7 @@ object LocalMetadataFetcher {
         episodes: List<EpisodeDetails>,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val animeDir = fileSystem.getAnimeDirectory(anime.url)
+val animeDir = resolveAnimeDir(anime)
                 ?: throw IllegalStateException("No se encontró la carpeta local del anime: ${anime.url}")
             if (episodes.isEmpty()) {
                 throw IllegalStateException("No hay episodios disponibles para guardar")
