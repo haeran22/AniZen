@@ -304,10 +304,15 @@ fun LocalMetadataSearchDialog(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                                                Text(
+                                text = "Autor: ${meta.author.ifBlank { "—" }}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                             Text(
                                 text = "Estudio: ${meta.studio.ifBlank { "—" }}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
+
                             Text(
                                 text = if (meta.bangumiId != null) "Bangumi ID: #${meta.bangumiId}" else "Bangumi: sin coincidencia",
                                 style = MaterialTheme.typography.bodySmall,
@@ -478,10 +483,10 @@ fun LocalMetadataSearchDialog(
                         scope.launch {
                             isSaving = true
                             val validSeason = selectedSeason.coerceAtLeast(1)
-                            LocalMetadataFetcher.saveDetailsJson(
+                                                     LocalMetadataFetcher.saveDetailsJson(
                                 anime = anime,
                                 title = chosenTitle,
-                                author = meta.studio,
+                                author = meta.author.ifBlank { meta.studio },
                                 artist = meta.studio,
                                 description = meta.description,
                                 genres = meta.genres,
@@ -499,7 +504,7 @@ fun LocalMetadataSearchDialog(
                                 context.toast(msg)
                                 onApplyMetadata(
                                     chosenTitle,
-                                    meta.studio,
+                                    meta.author.ifBlank { meta.studio },
                                     meta.studio,
                                     meta.description,
                                     meta.genres,
@@ -508,6 +513,7 @@ fun LocalMetadataSearchDialog(
                                     validSeason,
                                 )
                                 onDismissRequest()
+
                             }.onFailure { err ->
                                 context.toast("Error guardando archivos: ${err.message}")
                             }
