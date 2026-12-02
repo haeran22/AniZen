@@ -492,15 +492,18 @@ private fun AnimeAndSourceTitlesLarge(
         horizontalArrangement = Arrangement.spacedBy(24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val (entry, ratio) = AnimeCover.getEntry(anime.id)
-        entry(
-            modifier = Modifier
-                .width(if (entry == AnimeCover.Panorama) 200.dp else 160.dp)
-                .tvFocusHighlight(
-                    shape = MaterialTheme.shapes.medium,
-                    borderWidth = 2.5.dp,
-                    focusedScale = 1.03f,
-                ),
+      val uiPreferences = remember { Injekt.get<eu.kanade.domain.ui.UiPreferences>() }
+      val coverScalePercent by uiPreferences.animeDetailsCoverScale().collectAsState()
+      val coverScale = (coverScalePercent / 100f).coerceIn(0.5f, 2.0f)
+      val (entry, ratio) = AnimeCover.getEntry(anime.id)
+      entry(
+          modifier = Modifier
+              .width((if (entry == AnimeCover.Panorama) 200.dp else 160.dp) * coverScale)
+              .tvFocusHighlight(
+                  shape = MaterialTheme.shapes.medium,
+                  borderWidth = 2.5.dp,
+                  focusedScale = 1.03f,
+              ),
             data = anime.asAnimeCover(),
             contentDescription = stringResource(MR.strings.manga_cover),
             onClick = onCoverClick,
