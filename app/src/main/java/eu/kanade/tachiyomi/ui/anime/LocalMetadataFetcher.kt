@@ -56,9 +56,10 @@ object LocalMetadataFetcher {
     )
 
     data class ResolvedMetadata(
-        val titleRomaji: String,
+    val titleRomaji: String,
         val titleEs: String,
         val titleNative: String,
+        val author: String,
         val studio: String,
         val description: String,
         val genres: List<String>,
@@ -151,6 +152,9 @@ object LocalMetadataFetcher {
         }.orEmpty()
 
         var overview = data["overview"]?.jsonPrimitive?.content.orEmpty()
+                val tmdbCreators = data["created_by"]?.jsonArray?.mapNotNull {
+            it.jsonObject["name"]?.jsonPrimitive?.content?.takeIf { n -> n.isNotBlank() }
+        }?.joinToString(", ").orEmpty()
         if (overview.isBlank() && language != "es-ES") {
             val fbUrl = "https://api.themoviedb.org/3/$mediaType/$tmdbId".toHttpUrl().newBuilder()
                 .addQueryParameter("api_key", cleanKey)
@@ -203,6 +207,7 @@ object LocalMetadataFetcher {
         val baseRomaji = baseAni?.romaji ?: origTitle.ifBlank { esTitle }
         val baseNative = baseAni?.native ?: origTitle
         val baseAniStudio = baseAni?.studio.orEmpty()
+        val baseAniAuthor = baseAni?.author.orEmpty()
 
         if (isMovie || validSeasons.isEmpty()) {
             val bgmQueries = if (!manualBangumiQuery.isNullOrBlank()) {
@@ -212,11 +217,12 @@ object LocalMetadataFetcher {
             }
             val bgmHit = searchBangumiCover(bgmQueries)
 
-            return@withContext ResolvedMetadata(
-                titleRomaji = baseRomaji,
-                titleEs = esTitle,
-                titleNative = baseNative,
-                studio = baseAniStudio.ifBlank { tmdbStudios },
+                  return@withContext ResolvedMetadata(
+              titleRomaji = baseRomaji,
+              titleEs = esTitle,
+              titleNative = baseNative,
+              author = baseAniAuthor.ifBlank { tmdbCreators },
+              studio = baseAniStudio.ifBlank { tmdbStudios },
                 description = overview,
                 genres = genres,
                 status = baseStatus,
@@ -289,6 +295,7 @@ object LocalMetadataFetcher {
             esTitle
         }
         val seasonStudio = seasonAni?.studio?.takeIf { it.isNotBlank() } ?: baseAniStudio.ifBlank { tmdbStudios }
+        val seasonAuthor = seasonAni?.author?.takeIf { it.isNotBlank() } ?: baseAniAuthor.ifBlank { tmdbCreators }
 
         val maxSeason = validSeasons.filter { it.seasonNumber > 0 }.maxOfOrNull { it.seasonNumber } ?: targetSeason
         val seasonStatus = if (targetSeason in 1 until maxSeason) SAnime.COMPLETED else baseStatus
@@ -354,11 +361,12 @@ object LocalMetadataFetcher {
             }
         }
 
-        ResolvedMetadata(
-            titleRomaji = seasonRomaji,
-            titleEs = seasonEs,
-            titleNative = seasonNative,
-            studio = seasonStudio,
+      ResolvedMetadata(
+          titleRomaji = seasonRomaji,
+          titleEs = seasonEs,
+          titleNative = seasonNative,
+          author = seasonAuthor,
+          studio = seasonStudio,
             description = seasonOverview.ifBlank { overview },
             genres = genres,
             status = seasonStatus,
@@ -580,16 +588,24 @@ object LocalMetadataFetcher {
     private data class AniListNode(
         val romaji: String?,
         val native: String?,
+        val author: String?,
         val studio: String?,
         val sequelRomaji: String?,
     )
 
-    private fun fetchAniListMedia(queries: List<String>): AniListNode? {
+
+      private fun fetchAniListMedia(queries: List<String>): AniListNode? {
         val gql = """
 query (${'$'}search: String) {
   Media(search: ${'$'}search, type: ANIME) {
                 title { romaji native }
                 studios(isMain: true) { nodes { name } }
+                staff(sort: [RELEVANCE, ID], perPage: 15) {
+                  edges {
+                    role
+                    node { name { full } }
+                  }
+                }
                 relations {
                   edges {
                     relationType
@@ -603,6 +619,7 @@ query (${'$'}search: String) {
               }
             }
         """.trimIndent()
+
 
         for (q in queries) {
             val clean = q.trim()
@@ -640,8 +657,25 @@ query (${'$'}search: String) {
                     val format = node?.get("format")?.jsonPrimitive?.content
                     rel == "SEQUEL" && type == "ANIME" && (format == "TV" || format == "ONA")
                 }?.jsonObject?.get("node")?.jsonObject?.get("title")?.jsonObject?.get("romaji")?.jsonPrimitive?.content
+            val author = media["staff"]?.jsonObject?.get("edges")?.jsonArray
+                ?.mapNotNull { edgeEl ->
+                    val edge = edgeEl.jsonObject
+                    val role = edge["role"]?.jsonPrimitive?.content.orEmpty()
+                    if (
+                        role.contains("Original Creator", ignoreCase = true) ||
+                        role.contains("Original Story", ignoreCase = true)
+                    ) {
+                        edge["node"]?.jsonObject?.get("name")?.jsonObject?.get("full")?.jsonPrimitive?.content
+                    } else {
+                        null
+                    }
+                }
+                ?.distinct()
+                ?.joinToString(", ")
+                ?.takeIf { it.isNotBlank() }
 
-            return AniListNode(romaji, native, studio, sequel)
+            return AniListNode(romaji, native, author, studio, sequel)
+
         }
         return null
     }
