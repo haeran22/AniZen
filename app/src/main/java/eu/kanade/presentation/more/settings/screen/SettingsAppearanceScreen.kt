@@ -220,6 +220,21 @@ object SettingsAppearanceScreen : SearchableSettings {
                     title = "Auto-expand details",
                     subtitle = "Expand anime description by default",
                 ),
+      
+                Preference.PreferenceItem.ListPreference(
+                    pref = uiPreferences.animeDetailsCoverScale(),
+                    title = "Tamaño de carátula en ficha",
+                    entries = mapOf(
+                        50 to "0.5x",
+                        75 to "0.75x",
+                        100 to "1.0x (Por defecto)",
+                        125 to "1.25x",
+                        150 to "1.5x",
+                        175 to "1.75x",
+                        200 to "2.0x",
+                    ).toImmutableMap(),
+                ),
+
                 Preference.PreferenceItem.SwitchPreference(
                     pref = uiPreferences.hazeEnabled(),
                     title = "Glassmorphism (Haze)",
