@@ -246,7 +246,7 @@ object LocalMetadataFetcher {
             val finalMovieDescription = tvdbOverviewEs?.takeIf { it.isNotBlank() } ?: overview
             val tvdbCover = tvdbListMeta?.coverUrl?.takeIf { it.isNotBlank() }
 
-            val movieEpisodes = if (isMovie) {
+                      val movieEpisodes = if (isMovie) {
                 val enUrl = "https://themoviedb.org".toHttpUrl().newBuilder()
                     .addQueryParameter("api_key", cleanKey)
                     .addQueryParameter("language", "en-US")
@@ -297,9 +297,10 @@ object LocalMetadataFetcher {
                 selectedSeason = 1,
                 episodes = movieEpisodes,
             )
-
+        }
 
         val seasonUrl = "https://api.themoviedb.org/3/tv/$tmdbId/season/$targetSeason".toHttpUrl().newBuilder()
+
             .addQueryParameter("api_key", cleanKey)
             .addQueryParameter("language", language)
             .build()
