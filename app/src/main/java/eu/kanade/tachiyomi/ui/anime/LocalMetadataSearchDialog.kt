@@ -767,11 +767,12 @@ fun LocalMetadataSearchDialog(
                                 season = validSeason,
                             )
                             AnimeSeasonStore.setSeason(context, anime, validSeason)
-                            val result = LocalMetadataFetcher.saveFilesToAnimeDir(
+                                                     val result = LocalMetadataFetcher.saveFilesToAnimeDir(
                                 anime = anime,
                                 episodes = meta.episodes,
                                 coverUrl = activeCoverUrl,
-                                                       isSaving = false
+                            )
+                            isSaving = false
                             if (result.isSuccess) {
                                 context.toast(result.getOrNull().orEmpty())
                                 onApplyMetadata(
