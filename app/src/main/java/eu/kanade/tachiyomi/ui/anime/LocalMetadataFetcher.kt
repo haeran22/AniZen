@@ -291,7 +291,6 @@ object LocalMetadataFetcher {
 
                        val finalMovieDescription = tvdbOverviewEs?.takeIf { it.isNotBlank() } ?: overview
             val tvdbListCover = tvdbListMeta?.coverUrl?.takeIf { it.isNotBlank() }
-
             val tvdbPosters = if (!isCollection) {
                 fetchTvdbPosterCandidates(
                     entityType = "movies",
@@ -302,7 +301,7 @@ object LocalMetadataFetcher {
                 tvdbListMeta?.coverUrls
                     .orEmpty()
                     .filter { it.isNotBlank() }
-                    .map { url -> PosterCandidate(url = url, lang = "en") }
+                    .map { url -> CoverCandidate(url = url, lang = "en") }
             }
 
             val tvdbCover = tvdbListCover
