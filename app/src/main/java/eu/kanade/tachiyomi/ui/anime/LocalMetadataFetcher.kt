@@ -560,113 +560,156 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         "https://thetvdb.com"
     }
 }
-
-private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMetadata? {
-    val token = getTvdbToken() ?: return null
-    val seen = mutableSetOf<String>()
-    val foundCovers = mutableListOf<String>()
-    var overviewEs: String? = null
-
-    for (raw in queries) {
-        val cleaned = cleanCollectionQuery(raw)
-        if (cleaned.isEmpty() || !seen.add(cleaned.lowercase())) continue
-
-        val url = "https://thetvdb.com".toHttpUrl().newBuilder()
-            .addQueryParameter("query", cleaned)
-            .addQueryParameter("type", "list")
-            .addQueryParameter("limit", "10")
-            .build()
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $token")
-            .header("Accept", "application/json")
-            .build()
-        val respJson = runCatching {
-            client.newCall(req).execute().use { resp ->
-                if (resp.code == 401) cachedTvdbToken = null
-                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
-            }
-        }.getOrNull() ?: continue
-
-        val hits = respJson["data"]?.jsonArray?.mapNotNull { runCatching { it.jsonObject }.getOrNull() } ?: continue
-        if (hits.isEmpty()) continue
-
-        // Ordenar poniendo primero las listas oficiales
-        val sortedHits = hits.sortedByDescending { it["isOfficial"]?.jsonPrimitive?.content == "true" }
-
-        for (hit in sortedHits) {
-            val hitCover = normalizeTvdbImageUrl(hit["image_url"]?.jsonPrimitive?.content)
-                ?: normalizeTvdbImageUrl(hit["image"]?.jsonPrimitive?.content)
-            if (hitCover != null && hitCover !in foundCovers) {
-                foundCovers.add(hitCover)
-            }
-
-            if (overviewEs == null) {
-                val overviewsObj = hit["overviews"]?.jsonObject
-                overviewEs = overviewsObj?.get("spa")?.jsonPrimitive?.content
-                    ?.takeIf { it.isNotBlank() && it != "null" }
-                    ?: hit["overview"]?.jsonPrimitive?.content
-                        ?.takeIf { it.isNotBlank() && it != "null" }
+    private fun buildTvdbFranchiseQueries(rawQueries: List<String>): List<String> {
+        val result = LinkedHashSet<String>()
+        for (raw in rawQueries) {
+            val cleaned = cleanCollectionQuery(raw)
+                .replace(Regex("""(?i)\b(collection|colecci[oó]n|saga|franchise|franquicia|trilogy|trilog[ií]a)\b"""), "")
+                .replace(Regex("""[\s\-:]+$"""), "")
+                .trim()
+            if (cleaned.isNotEmpty()) {
+                result.add("$cleaned Franchise")
+                result.add(cleaned)
             }
         }
+        return result.toList()
+    }
 
-        val primaryHit = sortedHits.first()
-        val listId = primaryHit["tvdb_id"]?.jsonPrimitive?.content?.toIntOrNull()
-            ?: primaryHit["id"]?.jsonPrimitive?.content?.substringAfterLast("-")?.toIntOrNull()
+    private fun buildTvdbFranchiseQueries(rawQueries: List<String>): List<String> {
+        val result = LinkedHashSet<String>()
+        for (raw in rawQueries) {
+            val cleaned = cleanCollectionQuery(raw)
+                .replace(Regex("""(?i)\b(collection|colecci[oó]n|saga|franchise|franquicia|trilogy|trilog[ií]a)\b"""), "")
+                .replace(Regex("""[\s\-:]+$"""), "")
+                .trim()
+            if (cleaned.isNotEmpty()) {
+                result.add("$cleaned Franchise")
+                result.add(cleaned)
+            }
+        }
+        return result.toList()
+    }
 
-        if (listId != null) {
-            if (foundCovers.isEmpty()) {
-                val extReq = Request.Builder()
-                    .url("https://thetvdb.com")
-                    .header("Authorization", "Bearer $token")
-                    .header("Accept", "application/json")
-                    .build()
-                val extData = runCatching {
-                    client.newCall(extReq).execute().use { resp ->
-                        if (!resp.isSuccessful) null
-                        else json.parseToJsonElement(resp.body.string()).jsonObject["data"]?.jsonObject
-                    }
-                }.getOrNull()
+    private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMetadata? {
+        val token = getTvdbToken() ?: return null
+        val expandedQueries = buildTvdbFranchiseQueries(queries)
+        val foundCovers = mutableListOf<String>()
+        var overviewEs: String? = null
+        val tvdbHost = "https://thetvdb.com"
 
-                normalizeTvdbImageUrl(extData?.get("image")?.jsonPrimitive?.content)?.let {
-                    if (it !in foundCovers) foundCovers.add(it)
+        for (queryStr in expandedQueries) {
+            val url = okhttp3.HttpUrl.Builder()
+                .scheme("https")
+                .host(tvdbHost)
+                .addPathSegments("v4/search")
+                .addQueryParameter("query", queryStr)
+                .addQueryParameter("type", "list")
+                .addQueryParameter("limit", "10")
+                .build()
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .build()
+            val respJson = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (resp.code == 401) cachedTvdbToken = null
+                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
                 }
-                extData?.get("artworks")?.jsonArray?.forEach { art ->
-                    normalizeTvdbImageUrl(runCatching { art.jsonObject["image"]?.jsonPrimitive?.content }.getOrNull())?.let {
+            }.getOrNull() ?: continue
+
+            val hits = respJson["data"]?.jsonArray?.mapNotNull { runCatching { it.jsonObject }.getOrNull() } ?: continue
+            if (hits.isEmpty()) continue
+
+            val sortedHits = hits.sortedWith(
+                compareByDescending<kotlinx.serialization.json.JsonObject> {
+                    it["isOfficial"]?.jsonPrimitive?.content == "true"
+                }.thenByDescending {
+                    it["name"]?.jsonPrimitive?.content?.contains("Franchise", ignoreCase = true) == true
+                },
+            )
+
+            for (hit in sortedHits) {
+                val hitCover = normalizeTvdbImageUrl(hit["image_url"]?.jsonPrimitive?.content)
+                    ?: normalizeTvdbImageUrl(hit["image"]?.jsonPrimitive?.content)
+                if (hitCover != null && hitCover !in foundCovers) {
+                    foundCovers.add(hitCover)
+                }
+
+                if (overviewEs == null) {
+                    val overviewsObj = hit["overviews"]?.jsonObject
+                    overviewEs = overviewsObj?.get("spa")?.jsonPrimitive?.content
+                        ?.takeIf { it.isNotBlank() && it != "null" }
+                        ?: hit["overview"]?.jsonPrimitive?.content
+                            ?.takeIf { it.isNotBlank() && it != "null" }
+                }
+            }
+
+            val primaryHit = sortedHits.first()
+            val listId = primaryHit["tvdb_id"]?.jsonPrimitive?.content?.toIntOrNull()
+                ?: primaryHit["id"]?.jsonPrimitive?.content?.substringAfterLast("-")?.toIntOrNull()
+
+            if (listId != null) {
+                if (foundCovers.isEmpty()) {
+                    val extUrl = okhttp3.HttpUrl.Builder()
+                        .scheme("https")
+                        .host(tvdbHost)
+                        .addPathSegments("v4/lists/$listId/extended")
+                        .build()
+                    val extReq = Request.Builder()
+                        .url(extUrl)
+                        .header("Authorization", "Bearer $token")
+                        .header("Accept", "application/json")
+                        .build()
+                    val extData = runCatching {
+                        client.newCall(extReq).execute().use { resp ->
+                            if (!resp.isSuccessful) null
+                            else json.parseToJsonElement(resp.body.string()).jsonObject["data"]?.jsonObject
+                        }
+                    }.getOrNull()
+
+                    normalizeTvdbImageUrl(extData?.get("image")?.jsonPrimitive?.content)?.let {
                         if (it !in foundCovers) foundCovers.add(it)
                     }
+                    extData?.get("artworks")?.jsonArray?.forEach { art ->
+                        normalizeTvdbImageUrl(runCatching { art.jsonObject["image"]?.jsonPrimitive?.content }.getOrNull())?.let {
+                            if (it !in foundCovers) foundCovers.add(it)
+                        }
+                    }
+                }
+
+                if (overviewEs == null) {
+                    val transUrl = okhttp3.HttpUrl.Builder()
+                        .scheme("https")
+                        .host(tvdbHost)
+                        .addPathSegments("v4/lists/$listId/translations/spa")
+                        .build()
+                    val transReq = Request.Builder()
+                        .url(transUrl)
+                        .header("Authorization", "Bearer $token")
+                        .header("Accept", "application/json")
+                        .build()
+                    val transJson = runCatching {
+                        client.newCall(transReq).execute().use { resp ->
+                            if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                        }
+                    }.getOrNull()
+                    overviewEs = transJson?.get("data")?.jsonObject
+                        ?.get("overview")?.jsonPrimitive?.content
+                        ?.takeIf { it.isNotBlank() && it != "null" }
                 }
             }
 
-            if (overviewEs == null) {
-                val transUrl = "https://thetvdb.com"
-                val transReq = Request.Builder()
-                    .url(transUrl)
-                    .header("Authorization", "Bearer $token")
-                    .header("Accept", "application/json")
-                    .build()
-                val transJson = runCatching {
-                    client.newCall(transReq).execute().use { resp ->
-                        if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
-                    }
-                }.getOrNull()
-                overviewEs = transJson?.get("data")?.jsonObject
-                    ?.get("overview")?.jsonPrimitive?.content
-                    ?.takeIf { it.isNotBlank() && it != "null" }
+            if (foundCovers.isNotEmpty() || overviewEs != null) {
+                return TvdbListMetadata(
+                    coverUrl = foundCovers.firstOrNull(),
+                    coverUrls = foundCovers,
+                    overviewEs = overviewEs,
+                )
             }
         }
-
-        if (foundCovers.isNotEmpty() || overviewEs != null) {
-            return TvdbListMetadata(
-                coverUrl = foundCovers.firstOrNull(),
-                coverUrls = foundCovers,
-                overviewEs = overviewEs,
-            )
-        }
+        return null
     }
-    return null
-}
-
 
      private fun fetchTvdbPosterCandidates(
         entityType: String, // "movies" o "series"
