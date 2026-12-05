@@ -144,11 +144,14 @@ fun LocalMetadataSearchDialog(
                     manualBgmQuery = meta.titleNative.ifBlank { meta.titleRomaji }
                 }
 
-                if (meta.bangumiCoverUrl.isNullOrBlank() && !meta.tmdbCoverUrl.isNullOrBlank()) {
-                    coverSource = "tmdb"
-                } else if (!meta.bangumiCoverUrl.isNullOrBlank()) {
-                    coverSource = "bangumi"
+                               coverSource = when {
+                    !meta.tvdbCoverUrl.isNullOrBlank() && item.mediaType == "collection" -> "tvdb"
+                    !meta.bangumiCoverUrl.isNullOrBlank() -> "bangumi"
+                    !meta.tmdbCoverUrl.isNullOrBlank() -> "tmdb"
+                    !meta.tvdbCoverUrl.isNullOrBlank() -> "tvdb"
+                    else -> "tmdb"
                 }
+
             }
             isLoadingDetails = false
         }
@@ -331,11 +334,14 @@ fun LocalMetadataSearchDialog(
                         "es" -> meta.titleEs.ifBlank { meta.titleRomaji.ifBlank { meta.titleNative } }
                         else -> meta.titleRomaji.ifBlank { meta.titleEs.ifBlank { meta.titleNative } }
                     }
-                    val activeCoverUrl = if (coverSource == "bangumi" && !meta.bangumiCoverUrl.isNullOrBlank()) {
-                        meta.bangumiCoverUrl
-                    } else {
-                        meta.tmdbCoverUrl
+                                      val activeCoverUrl = when {
+                        coverSource == "bangumi" && !meta.bangumiCoverUrl.isNullOrBlank() -> meta.bangumiCoverUrl
+                        coverSource == "tvdb" && !meta.tvdbCoverUrl.isNullOrBlank() -> meta.tvdbCoverUrl
+                        !meta.tmdbCoverUrl.isNullOrBlank() -> meta.tmdbCoverUrl
+                        !meta.tvdbCoverUrl.isNullOrBlank() -> meta.tvdbCoverUrl
+                        else -> meta.bangumiCoverUrl
                     }
+
 
                     OutlinedButton(
                         onClick = {
@@ -406,12 +412,7 @@ fun LocalMetadataSearchDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                                              // Desplegable Cover: Bangumi / TMDB o TVDB
-                        val isCollectionItem = selectedItem?.mediaType == "collection" ||
-                            Regex("""(?i)\b(collection|colecci[oó]n)\b""").containsMatchIn(meta.titleEs) ||
-                            Regex("""(?i)\b(collection|colecci[oó]n)\b""").containsMatchIn(meta.titleRomaji)
-                        val secondaryCoverLabel = if (isCollectionItem) "TVDB" else "TMDB"
-
+                                        // Desplegable Cover: Bangumi / TMDB / TVDB
                         Box(modifier = Modifier.weight(0.45f)) {
                             OutlinedButton(
                                 onClick = { coverMenuExpanded = true },
@@ -419,7 +420,11 @@ fun LocalMetadataSearchDialog(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             ) {
                                 Text(
-                                    text = if (coverSource == "bangumi") "Bangumi ▼" else "$secondaryCoverLabel ▼",
+                                    text = when (coverSource) {
+                                        "bangumi" -> "Bangumi ▼"
+                                        "tvdb" -> "TVDB ▼"
+                                        else -> "TMDB ▼"
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -437,15 +442,24 @@ fun LocalMetadataSearchDialog(
                                     },
                                 )
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Cover: $secondaryCoverLabel") },
+                                    text = { Text("Cover: TMDB") },
                                     enabled = !meta.tmdbCoverUrl.isNullOrBlank(),
                                     onClick = {
                                         coverMenuExpanded = false
                                         coverSource = "tmdb"
                                     },
                                 )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Cover: TVDB") },
+                                    enabled = !meta.tvdbCoverUrl.isNullOrBlank(),
+                                    onClick = {
+                                        coverMenuExpanded = false
+                                        coverSource = "tvdb"
+                                    },
+                                )
                             }
                         }
+
 
                         // Split Button: Acción rápida + desplegable
                         Box(modifier = Modifier.weight(0.55f)) {
@@ -725,10 +739,12 @@ fun LocalMetadataSearchDialog(
                             "es" -> meta.titleEs.ifBlank { meta.titleRomaji.ifBlank { meta.titleNative } }
                             else -> meta.titleRomaji.ifBlank { meta.titleEs.ifBlank { meta.titleNative } }
                         }
-                        val activeCoverUrl = if (coverSource == "bangumi" && !meta.bangumiCoverUrl.isNullOrBlank()) {
-                            meta.bangumiCoverUrl
-                        } else {
-                            meta.tmdbCoverUrl
+                                              val activeCoverUrl = when {
+                            coverSource == "bangumi" && !meta.bangumiCoverUrl.isNullOrBlank() -> meta.bangumiCoverUrl
+                            coverSource == "tvdb" && !meta.tvdbCoverUrl.isNullOrBlank() -> meta.tvdbCoverUrl
+                            !meta.tmdbCoverUrl.isNullOrBlank() -> meta.tmdbCoverUrl
+                            !meta.tvdbCoverUrl.isNullOrBlank() -> meta.tvdbCoverUrl
+                            else -> meta.bangumiCoverUrl
                         }
 
                         scope.launch {
