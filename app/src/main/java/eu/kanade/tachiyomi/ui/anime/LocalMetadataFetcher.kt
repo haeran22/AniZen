@@ -56,7 +56,7 @@ object LocalMetadataFetcher {
         val episodeCount: Int,
     )
 
-    data class ResolvedMetadata(
+       data class ResolvedMetadata(
         val titleRomaji: String,
         val titleEs: String,
         val titleNative: String,
@@ -68,10 +68,12 @@ object LocalMetadataFetcher {
         val bangumiId: Int?,
         val bangumiCoverUrl: String?,
         val tmdbCoverUrl: String?,
+        val tvdbCoverUrl: String? = null,
         val seasons: List<TmdbSeasonInfo>,
         val selectedSeason: Int,
         val episodes: List<EpisodeDetails>,
     )
+
 
     private data class TvdbEpisodeInfo(
         val name: String?,
@@ -242,10 +244,10 @@ object LocalMetadataFetcher {
                 )
 
             val finalMovieDescription = tvdbOverviewEs?.takeIf { it.isNotBlank() } ?: overview
-            val finalMovieCover = tvdbListMeta?.coverUrl?.takeIf { it.isNotBlank() } ?: seriesPoster
+            val tvdbCover = tvdbListMeta?.coverUrl?.takeIf { it.isNotBlank() }
 
             val movieEpisodes = if (isMovie) {
-                val enUrl = "https://api.themoviedb.org/3/movie/$tmdbId".toHttpUrl().newBuilder()
+                val enUrl = "https://themoviedb.org".toHttpUrl().newBuilder()
                     .addQueryParameter("api_key", cleanKey)
                     .addQueryParameter("language", "en-US")
                     .build()
@@ -289,12 +291,13 @@ object LocalMetadataFetcher {
                 status = baseStatus,
                 bangumiId = bgmHit?.first,
                 bangumiCoverUrl = bgmHit?.second,
-                tmdbCoverUrl = finalMovieCover,
+                tmdbCoverUrl = seriesPoster,
+                tvdbCoverUrl = tvdbCover,
                 seasons = emptyList(),
                 selectedSeason = 1,
                 episodes = movieEpisodes,
             )
-        }
+
 
         val seasonUrl = "https://api.themoviedb.org/3/tv/$tmdbId/season/$targetSeason".toHttpUrl().newBuilder()
             .addQueryParameter("api_key", cleanKey)
