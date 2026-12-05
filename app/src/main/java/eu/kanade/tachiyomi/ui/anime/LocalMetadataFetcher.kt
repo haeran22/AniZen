@@ -291,7 +291,7 @@ object LocalMetadataFetcher {
 
                        val finalMovieDescription = tvdbOverviewEs?.takeIf { it.isNotBlank() } ?: overview
             val tvdbListCover = tvdbListMeta?.coverUrl?.takeIf { it.isNotBlank() }
-            val tvdbPosters = if (!isCollection) {
+                       val tvdbPosters = if (!isCollection) {
                 fetchTvdbPosterCandidates(
                     entityType = "movies",
                     tvdbId = tvdbId,
@@ -301,8 +301,9 @@ object LocalMetadataFetcher {
                 tvdbListMeta?.coverUrls
                     .orEmpty()
                     .filter { it.isNotBlank() }
-                    .map { url -> CoverCandidate(url = url, lang = "en") }
+                    .map { url -> CoverCandidate(url = url, source = "TVDB", lang = "en") }
             }
+
 
             val tvdbCover = tvdbListCover
                 ?: tvdbPosters.firstOrNull { it.lang == "en" }?.url
@@ -415,11 +416,13 @@ object LocalMetadataFetcher {
             emptyMap()
         }
 
-        val tvdbSeriesPosters = fetchTvdbPosterCandidates(
+              val tvdbSeriesPosters = fetchTvdbPosterCandidates(
             entityType = "series",
             tvdbId = tvdbId,
             queries = listOf(origTitle, esTitle, baseRomaji),
+            seasonNumber = seasonNumber,
         )
+
         val tvdbSeriesCover = tvdbSeriesPosters.firstOrNull { it.lang == "en" }?.url
             ?: tvdbSeriesPosters.firstOrNull()?.url
 
@@ -665,10 +668,11 @@ private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMeta
 }
 
 
-    private fun fetchTvdbPosterCandidates(
+     private fun fetchTvdbPosterCandidates(
         entityType: String, // "movies" o "series"
         tvdbId: Int?,
         queries: List<String>,
+        seasonNumber: Int? = null,
     ): List<CoverCandidate> {
         val token = getTvdbToken() ?: return emptyList()
         val resolvedId = tvdbId ?: if (entityType == "movies") {
@@ -693,39 +697,102 @@ private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMeta
             }
         }.getOrNull() ?: return emptyList()
 
-        val posterType = if (entityType == "movies") 14 else 2
-        val artworks = respJson["data"]?.jsonObject?.get("artworks")?.jsonArray ?: return emptyList()
+        val dataObj = respJson["data"]?.jsonObject ?: return emptyList()
+        val artworks = dataObj["artworks"]?.jsonArray
 
-        return artworks.mapNotNull { el ->
-            val obj = el.jsonObject
-            val type = obj["type"]?.jsonPrimitive?.intOrNull
-            if (type != null && type != posterType) return@mapNotNull null
-
-            val rawImg = obj["image"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
-                ?: return@mapNotNull null
-            val fullUrl = if (rawImg.startsWith("http")) rawImg else "https://artworks.thetvdb.com$rawImg"
-
-            val rawLang = obj["language"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
-            val lang = when (rawLang?.lowercase()) {
-                "eng" -> "en"
-                "spa" -> "es"
-                "jpn" -> "ja"
-                null -> "neutral"
-                else -> rawLang.lowercase()
+        // Buscar IDs e imagen directa de la temporada si se solicitó una temporada específica
+        var targetSeasonIds = emptySet<Int>()
+        var directSeasonCoverUrl: String? = null
+        if (entityType == "series" && seasonNumber != null && seasonNumber > 0) {
+            val seasonsArray = dataObj["seasons"]?.jsonArray.orEmpty()
+            val matchingSeasons = seasonsArray.mapNotNull { el ->
+                val sObj = el.jsonObject
+                val num = sObj["number"]?.jsonPrimitive?.intOrNull
+                if (num == seasonNumber) sObj else null
             }
-            CoverCandidate(
-                url = fullUrl,
-                source = "TVDB",
-                lang = lang,
-            )
-        }.sortedBy {
-            when (it.lang) {
-                "en" -> 0
-                "neutral" -> 1
-                "es" -> 2
-                else -> 3
+            // Priorizar temporadas oficiales ("official") sobre DVD/Absolute
+            val officialSeasons = matchingSeasons.filter { sObj ->
+                sObj["type"]?.jsonObject?.get("type")?.jsonPrimitive?.content == "official"
+            }.ifEmpty { matchingSeasons }
+
+            targetSeasonIds = officialSeasons.mapNotNull { it["id"]?.jsonPrimitive?.intOrNull }.toSet()
+            directSeasonCoverUrl = officialSeasons.firstNotNullOfOrNull { sObj ->
+                normalizeTvdbImageUrl(sObj["image"]?.jsonPrimitive?.content)
             }
         }
+
+        fun parseArtworks(filterBlock: (kotlinx.serialization.json.JsonObject) -> Boolean): List<CoverCandidate> {
+            return artworks?.mapNotNull { el ->
+                val obj = el.jsonObject
+                if (!filterBlock(obj)) return@mapNotNull null
+
+                val rawImg = obj["image"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
+                    ?: return@mapNotNull null
+                val fullUrl = normalizeTvdbImageUrl(rawImg) ?: return@mapNotNull null
+
+                val rawLang = obj["language"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
+                val lang = when (rawLang?.lowercase()) {
+                    "eng" -> "en"
+                    "spa" -> "es"
+                    "jpn" -> "ja"
+                    null -> "neutral"
+                    else -> rawLang.lowercase()
+                }
+                CoverCandidate(
+                    url = fullUrl,
+                    source = "TVDB",
+                    lang = lang,
+                )
+            }.orEmpty()
+        }
+
+        val candidates = mutableListOf<CoverCandidate>()
+
+        if (entityType == "series" && seasonNumber != null && seasonNumber > 0) {
+            // 1. Pósters de temporada (type == 7) vinculados al seasonId
+            if (targetSeasonIds.isNotEmpty()) {
+                candidates.addAll(
+                    parseArtworks { obj ->
+                        val type = obj["type"]?.jsonPrimitive?.intOrNull
+                        val sId = obj["seasonId"]?.jsonPrimitive?.intOrNull
+                        type == 7 && sId != null && sId in targetSeasonIds
+                    },
+                )
+            }
+            // 2. Imagen principal de la temporada en data.seasons si no vino duplicada
+            if (directSeasonCoverUrl != null && candidates.none { it.url == directSeasonCoverUrl }) {
+                candidates.add(
+                    0,
+                    CoverCandidate(
+                        url = directSeasonCoverUrl,
+                        source = "TVDB",
+                        lang = "en",
+                    ),
+                )
+            }
+        }
+
+        // 3. Si es película, colección (seasonNumber == null), o esa temporada no tuvo pósters propios, usar los generales
+        if (candidates.isEmpty()) {
+            val posterType = if (entityType == "movies") 14 else 2
+            candidates.addAll(
+                parseArtworks { obj ->
+                    val type = obj["type"]?.jsonPrimitive?.intOrNull
+                    type == null || type == posterType
+                },
+            )
+        }
+
+        return candidates
+            .distinctBy { it.url }
+            .sortedBy {
+                when (it.lang) {
+                    "en" -> 0
+                    "neutral" -> 1
+                    "es" -> 2
+                    else -> 3
+                }
+            }
     }
 
     private fun fetchTvdbMovieOverviewSpanish(tvdbId: Int?, queries: List<String>): String? {
