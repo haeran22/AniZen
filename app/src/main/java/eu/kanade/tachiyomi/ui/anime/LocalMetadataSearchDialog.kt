@@ -1,12 +1,12 @@
 package eu.kanade.tachiyomi.ui.anime
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -24,7 +26,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -58,7 +59,7 @@ private val DETECT_SEASON_REGEX = Regex("(?i)(?:^|\\b|\\s|\\[|_)(?:s|season\\s*|
 fun LocalMetadataSearchDialog(
     anime: Anime,
     onDismissRequest: () -> Unit,
-      onApplyMetadata: (
+    onApplyMetadata: (
         title: String,
         author: String,
         artist: String,
@@ -72,12 +73,12 @@ fun LocalMetadataSearchDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val isPelisSource = anime.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID
+
     val detectedSeason = remember(anime.url) {
         val folderPart = if (anime.url.contains('/')) anime.url.substringAfterLast('/') else anime.url
         DETECT_SEASON_REGEX.find(folderPart)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
-
-         val isPelisSource = anime.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID
 
     val initialQuery = remember(anime.url, anime.title, isPelisSource) {
         val rawName = if (anime.url.contains('/')) {
@@ -92,12 +93,14 @@ fun LocalMetadataSearchDialog(
         rawName.replace(CLEAN_FOLDER_REGEX, " ").replace(Regex("\\s+"), " ").trim()
     }
 
-
     var searchQuery by remember { mutableStateOf(initialQuery) }
     var mediaType by remember { mutableStateOf(if (isPelisSource) "movie" else "tv") }
     var language by remember { mutableStateOf("es-MX") }
     var titleFormat by remember { mutableStateOf("romaji") }
-    var coverSource by remember { mutableStateOf("bangumi") }
+
+    var coverSourceFilter by remember { mutableStateOf("ALL") } // "ALL", "TMDB", "TVDB", "Bangumi"
+    var coverLangFilter by remember { mutableStateOf("en") } // "en", "es", "ALL"
+    var selectedCoverUrl by remember { mutableStateOf<String?>(null) }
 
     var isSearching by remember { mutableStateOf(false) }
     var isLoadingDetails by remember { mutableStateOf(false) }
@@ -109,13 +112,31 @@ fun LocalMetadataSearchDialog(
     var selectedSeason by remember { mutableIntStateOf(if (isPelisSource) 1000 else (detectedSeason ?: 1)) }
     var manualBgmQuery by remember { mutableStateOf("") }
 
-     fun runSearch() {
+    fun resolveDefaultCover(meta: LocalMetadataFetcher.ResolvedMetadata, isCol: Boolean): String? {
+        val list = meta.coverCandidates
+        if (list.isNotEmpty()) {
+            if (isCol) {
+                list.firstOrNull { it.source == "TVDB" && it.lang == "en" }?.let { return it.url }
+                list.firstOrNull { it.source == "TVDB" }?.let { return it.url }
+            }
+            list.firstOrNull { it.lang == "en" }?.let { return it.url }
+            list.firstOrNull { it.lang == "neutral" }?.let { return it.url }
+            return list.first().url
+        }
+        return meta.tvdbCoverUrl?.takeIf { it.isNotBlank() && isCol }
+            ?: meta.tmdbCoverUrl?.takeIf { it.isNotBlank() }
+            ?: meta.tvdbCoverUrl?.takeIf { it.isNotBlank() }
+            ?: meta.bangumiCoverUrl
+    }
+
+    fun runSearch() {
         val q = searchQuery.trim()
         if (q.isEmpty()) return
         scope.launch {
             isSearching = true
             selectedItem = null
             resolvedMetadata = null
+            selectedCoverUrl = null
             val baseResults = LocalMetadataFetcher.searchTmdb(q, mediaType, language)
             val isCollectionQuery = Regex("""(?i)\b(collection|colecci[oó]n)\b""").containsMatchIn(q)
             searchResults = if (mediaType == "movie" && isCollectionQuery) {
@@ -130,7 +151,6 @@ fun LocalMetadataSearchDialog(
             isSearching = false
         }
     }
-
 
     fun loadDetailsFor(item: LocalMetadataFetcher.TmdbSearchItem, season: Int?, bgmOverride: String? = null) {
         scope.launch {
@@ -149,15 +169,10 @@ fun LocalMetadataSearchDialog(
                 if (bgmOverride == null) {
                     manualBgmQuery = meta.titleNative.ifBlank { meta.titleRomaji }
                 }
-
-                               coverSource = when {
-                    !meta.tvdbCoverUrl.isNullOrBlank() && item.mediaType == "collection" -> "tvdb"
-                    !meta.bangumiCoverUrl.isNullOrBlank() -> "bangumi"
-                    !meta.tmdbCoverUrl.isNullOrBlank() -> "tmdb"
-                    !meta.tvdbCoverUrl.isNullOrBlank() -> "tvdb"
-                    else -> "tmdb"
-                }
-
+                val isCol = item.mediaType == "collection"
+                coverSourceFilter = if (isCol && meta.coverCandidates.any { it.source == "TVDB" }) "TVDB" else "ALL"
+                coverLangFilter = if (meta.coverCandidates.any { it.lang == "en" }) "en" else "ALL"
+                selectedCoverUrl = resolveDefaultCover(meta, isCol)
             }
             isLoadingDetails = false
         }
@@ -173,7 +188,7 @@ fun LocalMetadataSearchDialog(
         onDismissRequest = { if (!isSaving) onDismissRequest() },
         title = {
             Text(
-                text = "Autocompletar (TMDB + Bangumi)",
+                text = "Autocompletar (TMDB + TVDB + Bangumi)",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
@@ -182,7 +197,7 @@ fun LocalMetadataSearchDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 520.dp)
+                    .heightIn(max = 540.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -206,7 +221,7 @@ fun LocalMetadataSearchDialog(
                     }
                 }
 
-                             // Fila única de desplegables: Tipo | Idioma | Formato de Título
+                // Fila única de desplegables: Tipo | Idioma Metadatos | Formato de Título
                 var typeMenuExpanded by remember { mutableStateOf(false) }
                 var langMenuExpanded by remember { mutableStateOf(false) }
                 var titleMenuExpanded by remember { mutableStateOf(false) }
@@ -254,7 +269,7 @@ fun LocalMetadataSearchDialog(
                         }
                     }
 
-                    // 2. Idioma (es-MX / es-ES)
+                    // 2. Idioma Metadatos (es-MX / es-ES)
                     Box(modifier = Modifier.weight(1f)) {
                         OutlinedButton(
                             onClick = { langMenuExpanded = true },
@@ -323,7 +338,6 @@ fun LocalMetadataSearchDialog(
                     }
                 }
 
-
                 if (isSearching || isLoadingDetails) {
                     Box(
                         modifier = Modifier
@@ -340,19 +354,40 @@ fun LocalMetadataSearchDialog(
                         "es" -> meta.titleEs.ifBlank { meta.titleRomaji.ifBlank { meta.titleNative } }
                         else -> meta.titleRomaji.ifBlank { meta.titleEs.ifBlank { meta.titleNative } }
                     }
-                                      val activeCoverUrl = when {
-                        coverSource == "bangumi" && !meta.bangumiCoverUrl.isNullOrBlank() -> meta.bangumiCoverUrl
-                        coverSource == "tvdb" && !meta.tvdbCoverUrl.isNullOrBlank() -> meta.tvdbCoverUrl
-                        !meta.tmdbCoverUrl.isNullOrBlank() -> meta.tmdbCoverUrl
-                        !meta.tvdbCoverUrl.isNullOrBlank() -> meta.tvdbCoverUrl
-                        else -> meta.bangumiCoverUrl
+
+                    val allCandidates = remember(meta) {
+                        meta.coverCandidates.ifEmpty {
+                            buildList {
+                                meta.tvdbCoverUrl?.takeIf { it.isNotBlank() }?.let {
+                                    add(LocalMetadataFetcher.CoverCandidate(it, "TVDB", "en"))
+                                }
+                                meta.tmdbCoverUrl?.takeIf { it.isNotBlank() }?.let {
+                                    add(LocalMetadataFetcher.CoverCandidate(it, "TMDB", "en"))
+                                }
+                                meta.bangumiCoverUrl?.takeIf { it.isNotBlank() }?.let {
+                                    add(LocalMetadataFetcher.CoverCandidate(it, "Bangumi", "ja"))
+                                }
+                            }
+                        }
                     }
 
+                    val filteredCandidates = remember(allCandidates, coverSourceFilter, coverLangFilter) {
+                        allCandidates.filter { cand ->
+                            val matchSource = coverSourceFilter == "ALL" || cand.source.equals(coverSourceFilter, ignoreCase = true)
+                            val matchLang = coverLangFilter == "ALL" || cand.lang.equals(coverLangFilter, ignoreCase = true)
+                            matchSource && matchLang
+                        }
+                    }
+
+                    val activeCoverUrl = selectedCoverUrl
+                        ?: filteredCandidates.firstOrNull()?.url
+                        ?: allCandidates.firstOrNull()?.url
 
                     OutlinedButton(
                         onClick = {
                             resolvedMetadata = null
                             selectedItem = null
+                            selectedCoverUrl = null
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -389,7 +424,7 @@ fun LocalMetadataSearchDialog(
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
-                                                       if (meta.studio.isNotBlank()) {
+                            if (meta.studio.isNotBlank()) {
                                 Text(
                                     text = "Estudio: ${meta.studio}",
                                     style = MaterialTheme.typography.bodySmall,
@@ -404,195 +439,291 @@ fun LocalMetadataSearchDialog(
                             }
                             Text(
                                 text = "Episodios listos: ${meta.episodes.size} (sin descripción)",
-
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
-                    var coverMenuExpanded by remember { mutableStateOf(false) }
-                    var singleActionMode by remember { mutableStateOf("cover") } // "cover", "details", "episodes"
-                    var splitMenuExpanded by remember { mutableStateOf(false) }
+
+                    // Filtros de galería de carátulas: Fuente + Idioma de carátula
+                    var sourceMenuExpanded by remember { mutableStateOf(false) }
+                    var coverLangMenuExpanded by remember { mutableStateOf(false) }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                                        // Desplegable Cover: Bangumi / TMDB / TVDB
-                        Box(modifier = Modifier.weight(0.45f)) {
+                        // Filtro Fuente: Todas / TMDB / TVDB / Bangumi
+                        Box(modifier = Modifier.weight(1f)) {
                             OutlinedButton(
-                                onClick = { coverMenuExpanded = true },
+                                onClick = { sourceMenuExpanded = true },
                                 modifier = Modifier.fillMaxWidth(),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             ) {
+                                val srcLabel = if (coverSourceFilter == "ALL") "Fuente: Todas" else "Fuente: $coverSourceFilter"
                                 Text(
-                                    text = when (coverSource) {
-                                        "bangumi" -> "Bangumi ▼"
-                                        "tvdb" -> "TVDB ▼"
-                                        else -> "TMDB ▼"
-                                    },
+                                    text = "$srcLabel ▼",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             androidx.compose.material3.DropdownMenu(
-                                expanded = coverMenuExpanded,
-                                onDismissRequest = { coverMenuExpanded = false },
+                                expanded = sourceMenuExpanded,
+                                onDismissRequest = { sourceMenuExpanded = false },
                             ) {
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Cover: Bangumi") },
-                                    enabled = !meta.bangumiCoverUrl.isNullOrBlank(),
-                                    onClick = {
-                                        coverMenuExpanded = false
-                                        coverSource = "bangumi"
-                                    },
-                                )
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Cover: TMDB") },
-                                    enabled = !meta.tmdbCoverUrl.isNullOrBlank(),
-                                    onClick = {
-                                        coverMenuExpanded = false
-                                        coverSource = "tmdb"
-                                    },
-                                )
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Cover: TVDB") },
-                                    enabled = !meta.tvdbCoverUrl.isNullOrBlank(),
-                                    onClick = {
-                                        coverMenuExpanded = false
-                                        coverSource = "tvdb"
-                                    },
-                                )
+                                listOf(
+                                    "ALL" to "Todas las fuentes",
+                                    "TMDB" to "TMDB",
+                                    "TVDB" to "TVDB",
+                                    "Bangumi" to "Bangumi",
+                                ).forEach { (key, label) ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            sourceMenuExpanded = false
+                                            coverSourceFilter = key
+                                            val nextList = allCandidates.filter { c ->
+                                                (key == "ALL" || c.source.equals(key, true)) &&
+                                                    (coverLangFilter == "ALL" || c.lang.equals(coverLangFilter, true))
+                                            }
+                                            if (nextList.isNotEmpty() && nextList.none { it.url == selectedCoverUrl }) {
+                                                selectedCoverUrl = nextList.first().url
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
 
-
-                        // Split Button: Acción rápida + desplegable
-                        Box(modifier = Modifier.weight(0.55f)) {
-                            Row(
+                        // Filtro Idioma Carátula: EN / ES / Todas
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = { coverLangMenuExpanded = true },
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             ) {
-                                val actionLabel = when (singleActionMode) {
-                                    "details" -> "Solo Details"
-                                    "episodes" -> "Solo Episodes"
-                                    else -> "Solo Cover"
+                                val langLabel = when (coverLangFilter) {
+                                    "en" -> "Cover: EN"
+                                    "es" -> "Cover: ES"
+                                    else -> "Cover: Todas"
                                 }
-                                val actionEnabled = !isSaving && when (singleActionMode) {
-                                    "details" -> true
-                                    "episodes" -> meta.episodes.isNotEmpty()
-                                    else -> !activeCoverUrl.isNullOrBlank()
-                                }
-
-                                OutlinedButton(
-                                    enabled = actionEnabled,
-                                    onClick = {
-                                        scope.launch {
-                                            isSaving = true
-                                            val validSeason = selectedSeason.coerceAtLeast(1)
-                                            when (singleActionMode) {
-                                                "details" -> {
-                                                    val res = LocalMetadataFetcher.saveDetailsJson(
-                                                        anime = anime,
-                                                        title = chosenTitle,
-                                                        author = meta.author.ifBlank { meta.studio },
-                                                        artist = meta.studio,
-                                                        description = meta.description,
-                                                        genres = meta.genres,
-                                                        status = meta.status,
-                                                        season = validSeason,
-                                                    )
-                                                    AnimeSeasonStore.setSeason(context, anime, validSeason)
-                                                    res.onSuccess {
-                                                        context.toast("details.json guardado")
-                                                        onApplyMetadata(
-                                                            chosenTitle,
-                                                            meta.author.ifBlank { meta.studio },
-                                                            meta.studio,
-                                                            meta.description,
-                                                            meta.genres,
-                                                            meta.status,
-                                                            false,
-                                                            validSeason,
-                                                        )
-                                                    }.onFailure { err ->
-                                                        context.toast("Error: ${err.message}")
-                                                    }
-                                                }
-                                                "episodes" -> {
-                                                    val res = LocalMetadataFetcher.saveEpisodesOnly(
-                                                        anime = anime,
-                                                        episodes = meta.episodes,
-                                                    )
-                                                    res.onSuccess { msg -> context.toast(msg) }
-                                                        .onFailure { err -> context.toast("Error: ${err.message}") }
-                                                }
-                                                else -> {
-                                                    val res = LocalMetadataFetcher.saveFilesToAnimeDir(
-                                                        anime = anime,
-                                                        episodes = emptyList(),
-                                                        coverUrl = activeCoverUrl,
-                                                    )
-                                                    res.onSuccess { context.toast("cover.data guardado") }
-                                                        .onFailure { err -> context.toast("Error: ${err.message}") }
-                                                }
+                                Text(
+                                    text = "$langLabel ▼",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = coverLangMenuExpanded,
+                                onDismissRequest = { coverLangMenuExpanded = false },
+                            ) {
+                                listOf(
+                                    "en" to "Inglés (EN)",
+                                    "es" to "Español (ES)",
+                                    "ALL" to "Todos los idiomas",
+                                ).forEach { (key, label) ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            coverLangMenuExpanded = false
+                                            coverLangFilter = key
+                                            val nextList = allCandidates.filter { c ->
+                                                (coverSourceFilter == "ALL" || c.source.equals(coverSourceFilter, true)) &&
+                                                    (key == "ALL" || c.lang.equals(key, true))
                                             }
-                                            isSaving = false
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 4.dp, bottomEnd = 4.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text = actionLabel,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                            if (nextList.isNotEmpty() && nextList.none { it.url == selectedCoverUrl }) {
+                                                selectedCoverUrl = nextList.first().url
+                                            }
+                                        },
                                     )
                                 }
-
-                                OutlinedButton(
-                                    enabled = !isSaving,
-                                    onClick = { splitMenuExpanded = true },
-                                    shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                ) {
-                                    Text("▼")
-                                }
-                            }
-
-                                                       androidx.compose.material3.DropdownMenu(
-                                expanded = splitMenuExpanded,
-                                onDismissRequest = { splitMenuExpanded = false },
-                            ) {
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Solo Cover (cover.data)") },
-                                    onClick = {
-                                        singleActionMode = "cover"
-                                        splitMenuExpanded = false
-                                    },
-                                )
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Solo Details (details.json)") },
-
-                                    onClick = {
-                                        singleActionMode = "details"
-                                        splitMenuExpanded = false
-                                    },
-                                )
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Solo Episodes (episodes.json)") },
-                                    onClick = {
-                                        singleActionMode = "episodes"
-                                        splitMenuExpanded = false
-                                    },
-                                )
                             }
                         }
                     }
 
-                                      // Selector de temporada + desplegable con todas las temporadas
+                    // Galería horizontal de carátulas disponibles
+                    if (filteredCandidates.isNotEmpty()) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(filteredCandidates) { cand ->
+                                val isSelected = cand.url == activeCoverUrl
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(66.dp)
+                                        .clickable { selectedCoverUrl = cand.url },
+                                ) {
+                                    AsyncImage(
+                                        model = cand.url,
+                                        contentDescription = "${cand.source} ${cand.lang}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .width(64.dp)
+                                            .height(94.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .then(
+                                                if (isSelected) {
+                                                    Modifier.border(
+                                                        width = 2.dp,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        shape = RoundedCornerShape(6.dp),
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                    )
+                                    Text(
+                                        text = "${cand.source}·${cand.lang.uppercase()}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else if (allCandidates.isNotEmpty()) {
+                        Text(
+                            text = "Sin carátulas para este filtro. Cambia fuente o idioma a 'Todas'.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    var singleActionMode by remember { mutableStateOf("cover") } // "cover", "details", "episodes"
+                    var splitMenuExpanded by remember { mutableStateOf(false) }
+
+                    // Split Button: Acción rápida + desplegable
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val actionLabel = when (singleActionMode) {
+                                "details" -> "Solo Details"
+                                "episodes" -> "Solo Episodes"
+                                else -> "Solo Cover"
+                            }
+                            val actionEnabled = !isSaving && when (singleActionMode) {
+                                "details" -> true
+                                "episodes" -> meta.episodes.isNotEmpty()
+                                else -> !activeCoverUrl.isNullOrBlank()
+                            }
+
+                            OutlinedButton(
+                                enabled = actionEnabled,
+                                onClick = {
+                                    scope.launch {
+                                        isSaving = true
+                                        val validSeason = selectedSeason.coerceAtLeast(1)
+                                        when (singleActionMode) {
+                                            "details" -> {
+                                                val res = LocalMetadataFetcher.saveDetailsJson(
+                                                    anime = anime,
+                                                    title = chosenTitle,
+                                                    author = meta.author.ifBlank { meta.studio },
+                                                    artist = meta.studio,
+                                                    description = meta.description,
+                                                    genres = meta.genres,
+                                                    status = meta.status,
+                                                    season = validSeason,
+                                                )
+                                                AnimeSeasonStore.setSeason(context, anime, validSeason)
+                                                res.onSuccess {
+                                                    context.toast("details.json guardado")
+                                                    onApplyMetadata(
+                                                        chosenTitle,
+                                                        meta.author.ifBlank { meta.studio },
+                                                        meta.studio,
+                                                        meta.description,
+                                                        meta.genres,
+                                                        meta.status,
+                                                        false,
+                                                        validSeason,
+                                                    )
+                                                }.onFailure { err ->
+                                                    context.toast("Error: ${err.message}")
+                                                }
+                                            }
+                                            "episodes" -> {
+                                                val res = LocalMetadataFetcher.saveEpisodesOnly(
+                                                    anime = anime,
+                                                    episodes = meta.episodes,
+                                                )
+                                                res.onSuccess { msg -> context.toast(msg) }
+                                                    .onFailure { err -> context.toast("Error: ${err.message}") }
+                                            }
+                                            else -> {
+                                                val res = LocalMetadataFetcher.saveFilesToAnimeDir(
+                                                    anime = anime,
+                                                    episodes = emptyList(),
+                                                    coverUrl = activeCoverUrl,
+                                                )
+                                                res.onSuccess { context.toast("cover.data guardado") }
+                                                    .onFailure { err -> context.toast("Error: ${err.message}") }
+                                            }
+                                        }
+                                        isSaving = false
+                                    }
+                                },
+                                shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 4.dp, bottomEnd = 4.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = actionLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            OutlinedButton(
+                                enabled = !isSaving,
+                                onClick = { splitMenuExpanded = true },
+                                shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text("▼")
+                            }
+                        }
+
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = splitMenuExpanded,
+                            onDismissRequest = { splitMenuExpanded = false },
+                        ) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Solo Cover (cover.data)") },
+                                onClick = {
+                                    singleActionMode = "cover"
+                                    splitMenuExpanded = false
+                                },
+                            )
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Solo Details (details.json)") },
+                                onClick = {
+                                    singleActionMode = "details"
+                                    splitMenuExpanded = false
+                                },
+                            )
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Solo Episodes (episodes.json)") },
+                                onClick = {
+                                    singleActionMode = "episodes"
+                                    splitMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+
+                    // Selector de temporada + desplegable con todas las temporadas
                     var seasonDropdownExpanded by remember { mutableStateOf(false) }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -653,8 +784,6 @@ fun LocalMetadataSearchDialog(
                             }
                         }
                     }
-
-
 
                     // Búsqueda manual de portada en Bangumi
                     Row(
@@ -718,7 +847,7 @@ fun LocalMetadataSearchDialog(
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                                     Text(
+                                            Text(
                                                 text = item.year,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -732,9 +861,7 @@ fun LocalMetadataSearchDialog(
                 }
             }
         },
-
-
-         confirmButton = {
+        confirmButton = {
             if (resolvedMetadata != null) {
                 Button(
                     enabled = !isSaving,
@@ -745,18 +872,25 @@ fun LocalMetadataSearchDialog(
                             "es" -> meta.titleEs.ifBlank { meta.titleRomaji.ifBlank { meta.titleNative } }
                             else -> meta.titleRomaji.ifBlank { meta.titleEs.ifBlank { meta.titleNative } }
                         }
-                                              val activeCoverUrl = when {
-                            coverSource == "bangumi" && !meta.bangumiCoverUrl.isNullOrBlank() -> meta.bangumiCoverUrl
-                            coverSource == "tvdb" && !meta.tvdbCoverUrl.isNullOrBlank() -> meta.tvdbCoverUrl
-                            !meta.tmdbCoverUrl.isNullOrBlank() -> meta.tmdbCoverUrl
-                            !meta.tvdbCoverUrl.isNullOrBlank() -> meta.tvdbCoverUrl
-                            else -> meta.bangumiCoverUrl
+                        val allCandidates = meta.coverCandidates.ifEmpty {
+                            buildList {
+                                meta.tvdbCoverUrl?.takeIf { it.isNotBlank() }?.let {
+                                    add(LocalMetadataFetcher.CoverCandidate(it, "TVDB", "en"))
+                                }
+                                meta.tmdbCoverUrl?.takeIf { it.isNotBlank() }?.let {
+                                    add(LocalMetadataFetcher.CoverCandidate(it, "TMDB", "en"))
+                                }
+                                meta.bangumiCoverUrl?.takeIf { it.isNotBlank() }?.let {
+                                    add(LocalMetadataFetcher.CoverCandidate(it, "Bangumi", "ja"))
+                                }
+                            }
                         }
+                        val activeCoverUrl = selectedCoverUrl ?: allCandidates.firstOrNull()?.url
 
                         scope.launch {
                             isSaving = true
                             val validSeason = selectedSeason.coerceAtLeast(1)
-                                                     LocalMetadataFetcher.saveDetailsJson(
+                            LocalMetadataFetcher.saveDetailsJson(
                                 anime = anime,
                                 title = chosenTitle,
                                 author = meta.author.ifBlank { meta.studio },
@@ -767,7 +901,7 @@ fun LocalMetadataSearchDialog(
                                 season = validSeason,
                             )
                             AnimeSeasonStore.setSeason(context, anime, validSeason)
-                                                     val result = LocalMetadataFetcher.saveFilesToAnimeDir(
+                            val result = LocalMetadataFetcher.saveFilesToAnimeDir(
                                 anime = anime,
                                 episodes = meta.episodes,
                                 coverUrl = activeCoverUrl,
@@ -789,7 +923,6 @@ fun LocalMetadataSearchDialog(
                             } else {
                                 context.toast("Error guardando archivos: ${result.exceptionOrNull()?.message}")
                             }
-
                         }
                     },
                 ) {
