@@ -148,7 +148,7 @@ object LocalMetadataFetcher {
         preferTvdbEpisodes: Boolean = true,
     ): ResolvedMetadata? = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim().ifEmpty { DEFAULT_TMDB_API_KEY }
-        val isMovie = mediaType == "movie"
+        val isMovie = mediaType == "movie" || mediaType == "collection"
 
         val baseUrl = "https://api.themoviedb.org/3/$mediaType/$tmdbId".toHttpUrl().newBuilder()
             .addQueryParameter("api_key", cleanKey)
