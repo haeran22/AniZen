@@ -39,6 +39,7 @@ object LocalMetadataFetcher {
     const val DEFAULT_TMDB_API_KEY = "1bde811060837749f3097f353c9b3a85"
     private const val TVDB_PUBLIC_KEY = "5476e702-85aa-45fd-a8da-e74df3840baf"
     private var cachedTvdbToken: String? = null
+    private val COLLECTION_WORD_REGEX = Regex("""(?i)\b(collection|colecci[oó]n)\b""")
 
     data class TmdbSearchItem(
         val id: Int,
@@ -56,7 +57,7 @@ object LocalMetadataFetcher {
     )
 
     data class ResolvedMetadata(
-    val titleRomaji: String,
+        val titleRomaji: String,
         val titleEs: String,
         val titleNative: String,
         val author: String,
@@ -78,7 +79,12 @@ object LocalMetadataFetcher {
         val aired: String?,
     )
 
-      private val client by lazy { Injekt.get<NetworkHelper>().client }
+    private data class TvdbListMetadata(
+        val coverUrl: String?,
+        val overviewEs: String?,
+    )
+
+    private val client by lazy { Injekt.get<NetworkHelper>().client }
     private val defaultFileSystem by lazy { Injekt.get<LocalAnimeSourceFileSystem>() }
 
     private fun resolveAnimeDir(anime: Anime): UniFile? {
@@ -162,7 +168,7 @@ object LocalMetadataFetcher {
         } == true
 
         var overview = data["overview"]?.jsonPrimitive?.content.orEmpty()
-                val tmdbCreators = data["created_by"]?.jsonArray?.mapNotNull {
+        val tmdbCreators = data["created_by"]?.jsonArray?.mapNotNull {
             it.jsonObject["name"]?.jsonPrimitive?.content?.takeIf { n -> n.isNotBlank() }
         }?.joinToString(", ").orEmpty()
         if (overview.isBlank() && language != "es-ES") {
@@ -213,13 +219,58 @@ object LocalMetadataFetcher {
                 ?: 1
         }
 
-              val baseAni = if (isAnimation) fetchAniListMedia(listOf(origTitle, esTitle)) else null
+        val baseAni = if (isAnimation) fetchAniListMedia(listOf(origTitle, esTitle)) else null
         val baseRomaji = baseAni?.romaji ?: origTitle.ifBlank { esTitle }
         val baseNative = baseAni?.native ?: origTitle
         val baseAniStudio = baseAni?.studio.orEmpty()
         val baseAniAuthor = baseAni?.author.orEmpty()
 
         if (isMovie || validSeasons.isEmpty()) {
+            val isCollection = COLLECTION_WORD_REGEX.containsMatchIn(esTitle) ||
+                COLLECTION_WORD_REGEX.containsMatchIn(origTitle)
+
+            val tvdbListMeta = if (isCollection) {
+                fetchTvdbCollectionListMetadata(listOf(esTitle, origTitle, baseRomaji))
+            } else {
+                null
+            }
+
+            val tvdbOverviewEs = tvdbListMeta?.overviewEs?.takeIf { it.isNotBlank() }
+                ?: fetchTvdbMovieOverviewSpanish(
+                    tvdbId = tvdbId,
+                    queries = listOf(esTitle, origTitle, baseRomaji),
+                )
+
+            val finalMovieDescription = tvdbOverviewEs?.takeIf { it.isNotBlank() } ?: overview
+            val finalMovieCover = tvdbListMeta?.coverUrl?.takeIf { it.isNotBlank() } ?: seriesPoster
+
+            val movieEpisodes = if (isMovie) {
+                val enUrl = "https://api.themoviedb.org/3/movie/$tmdbId".toHttpUrl().newBuilder()
+                    .addQueryParameter("api_key", cleanKey)
+                    .addQueryParameter("language", "en-US")
+                    .build()
+                val enData = executeGetJson(enUrl.toString())
+                val enTitle = enData?.get("title")?.jsonPrimitive?.content
+                    ?.takeIf { it.isNotBlank() && it != "null" }
+                    ?: origTitle.ifBlank { esTitle }
+                val rawReleaseDate = (enData?.get("release_date") ?: data["release_date"])
+                    ?.jsonPrimitive?.content
+                    ?.takeIf { it.isNotBlank() && it != "null" }
+                val airDate = rawReleaseDate?.let { "${it}T00:00:00" }
+
+                listOf(
+                    EpisodeDetails(
+                        episode_number = 1f,
+                        name = enTitle,
+                        season = 1,
+                        date_upload = airDate,
+                        summary = finalMovieDescription.takeIf { it.isNotBlank() },
+                    ),
+                )
+            } else {
+                emptyList()
+            }
+
             val bgmQueries = when {
                 !manualBangumiQuery.isNullOrBlank() -> listOf(manualBangumiQuery)
                 isAnimation -> listOf(baseNative, origTitle, baseRomaji)
@@ -227,21 +278,21 @@ object LocalMetadataFetcher {
             }
             val bgmHit = if (bgmQueries.isNotEmpty()) searchBangumiCover(bgmQueries) else null
 
-                  return@withContext ResolvedMetadata(
-              titleRomaji = baseRomaji,
-              titleEs = esTitle,
-              titleNative = baseNative,
-              author = baseAniAuthor.ifBlank { tmdbCreators },
-              studio = baseAniStudio.ifBlank { tmdbStudios },
-                description = overview,
+            return@withContext ResolvedMetadata(
+                titleRomaji = baseRomaji,
+                titleEs = esTitle,
+                titleNative = baseNative,
+                author = baseAniAuthor.ifBlank { tmdbCreators },
+                studio = baseAniStudio.ifBlank { tmdbStudios },
+                description = finalMovieDescription,
                 genres = genres,
                 status = baseStatus,
                 bangumiId = bgmHit?.first,
                 bangumiCoverUrl = bgmHit?.second,
-                tmdbCoverUrl = seriesPoster,
+                tmdbCoverUrl = finalMovieCover,
                 seasons = emptyList(),
                 selectedSeason = 1,
-                episodes = emptyList(),
+                episodes = movieEpisodes,
             )
         }
 
@@ -370,12 +421,12 @@ object LocalMetadataFetcher {
             }
         }
 
-      ResolvedMetadata(
-          titleRomaji = seasonRomaji,
-          titleEs = seasonEs,
-          titleNative = seasonNative,
-          author = seasonAuthor,
-          studio = seasonStudio,
+        ResolvedMetadata(
+            titleRomaji = seasonRomaji,
+            titleEs = seasonEs,
+            titleNative = seasonNative,
+            author = seasonAuthor,
+            studio = seasonStudio,
             description = seasonOverview.ifBlank { overview },
             genres = genres,
             status = seasonStatus,
@@ -386,6 +437,134 @@ object LocalMetadataFetcher {
             selectedSeason = targetSeason,
             episodes = episodesList,
         )
+    }
+
+    private fun cleanCollectionQuery(raw: String): String {
+        return COLLECTION_WORD_REGEX.replace(raw, " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim(' ', '-', ':', '–', '—')
+    }
+
+    private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMetadata? {
+        val token = getTvdbToken() ?: return null
+        val seen = mutableSetOf<String>()
+        for (raw in queries) {
+            val cleaned = cleanCollectionQuery(raw)
+            if (cleaned.isEmpty() || !seen.add(cleaned.lowercase())) continue
+
+            val url = "https://api4.thetvdb.com/v4/search".toHttpUrl().newBuilder()
+                .addQueryParameter("query", cleaned)
+                .addQueryParameter("type", "list")
+                .addQueryParameter("limit", "5")
+                .build()
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .build()
+            val respJson = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (resp.code == 401) cachedTvdbToken = null
+                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                }
+            }.getOrNull() ?: continue
+
+            val hits = respJson["data"]?.jsonArray ?: continue
+            val firstHit = hits.firstOrNull()?.jsonObject ?: continue
+
+            val rawImage = firstHit["image_url"]?.jsonPrimitive?.content
+                ?.takeIf { it.isNotBlank() && it != "null" }
+                ?: firstHit["image"]?.jsonPrimitive?.content
+                    ?.takeIf { it.isNotBlank() && it != "null" }
+            val coverUrl = rawImage?.let {
+                if (it.startsWith("http")) it else "https://artworks.thetvdb.com$it"
+            }
+
+            val overviewsObj = firstHit["overviews"]?.jsonObject
+            var overviewEs = overviewsObj?.get("spa")?.jsonPrimitive?.content
+                ?.takeIf { it.isNotBlank() && it != "null" }
+                ?: firstHit["overview"]?.jsonPrimitive?.content
+                    ?.takeIf { it.isNotBlank() && it != "null" }
+
+            val listId = firstHit["tvdb_id"]?.jsonPrimitive?.content?.toIntOrNull()
+                ?: firstHit["id"]?.jsonPrimitive?.content?.substringAfterLast("-")?.toIntOrNull()
+
+            if (listId != null) {
+                val transUrl = "https://api4.thetvdb.com/v4/lists/$listId/translations/spa"
+                val transReq = Request.Builder()
+                    .url(transUrl)
+                    .header("Authorization", "Bearer $token")
+                    .header("Accept", "application/json")
+                    .build()
+                val transJson = runCatching {
+                    client.newCall(transReq).execute().use { resp ->
+                        if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                    }
+                }.getOrNull()
+                val translatedOverview = transJson?.get("data")?.jsonObject
+                    ?.get("overview")?.jsonPrimitive?.content
+                    ?.takeIf { it.isNotBlank() && it != "null" }
+                if (translatedOverview != null) {
+                    overviewEs = translatedOverview
+                }
+            }
+
+            if (coverUrl != null || overviewEs != null) {
+                return TvdbListMetadata(coverUrl = coverUrl, overviewEs = overviewEs)
+            }
+        }
+        return null
+    }
+
+    private fun fetchTvdbMovieOverviewSpanish(tvdbId: Int?, queries: List<String>): String? {
+        val token = getTvdbToken() ?: return null
+        val resolvedMovieId = tvdbId ?: searchTvdbMovieId(token, queries) ?: return null
+
+        val transUrl = "https://api4.thetvdb.com/v4/movies/$resolvedMovieId/translations/spa"
+        val req = Request.Builder()
+            .url(transUrl)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+            .build()
+        val respJson = runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 401) cachedTvdbToken = null
+                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+            }
+        }.getOrNull() ?: return null
+
+        return respJson["data"]?.jsonObject
+            ?.get("overview")?.jsonPrimitive?.content
+            ?.takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    private fun searchTvdbMovieId(token: String, queries: List<String>): Int? {
+        val seen = mutableSetOf<String>()
+        for (raw in queries) {
+            val q = cleanCollectionQuery(raw)
+            if (q.isEmpty() || !seen.add(q.lowercase())) continue
+            val url = "https://api4.thetvdb.com/v4/search".toHttpUrl().newBuilder()
+                .addQueryParameter("query", q)
+                .addQueryParameter("type", "movie")
+                .addQueryParameter("limit", "5")
+                .build()
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .build()
+            val respJson = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                }
+            }.getOrNull() ?: continue
+
+            val firstHit = respJson["data"]?.jsonArray?.firstOrNull()?.jsonObject ?: continue
+            val movieId = firstHit["tvdb_id"]?.jsonPrimitive?.content?.toIntOrNull()
+                ?: firstHit["id"]?.jsonPrimitive?.content?.substringAfterLast("-")?.toIntOrNull()
+            if (movieId != null) return movieId
+        }
+        return null
     }
 
     private fun isGenericEpisodeTitle(title: String?): Boolean {
@@ -504,7 +683,7 @@ object LocalMetadataFetcher {
         season: Int? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-val animeDir = resolveAnimeDir(anime)
+            val animeDir = resolveAnimeDir(anime)
                 ?: throw IllegalStateException("No se encontró la carpeta local del anime: ${anime.url}")
 
             val detailsObj = buildJsonObject {
@@ -533,7 +712,7 @@ val animeDir = resolveAnimeDir(anime)
         coverUrl: String?,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-val animeDir = resolveAnimeDir(anime)
+            val animeDir = resolveAnimeDir(anime)
                 ?: throw IllegalStateException("No se encontró la carpeta local del anime: ${anime.url}")
 
             if (episodes.isNotEmpty()) {
@@ -557,7 +736,7 @@ val animeDir = resolveAnimeDir(anime)
         episodes: List<EpisodeDetails>,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-val animeDir = resolveAnimeDir(anime)
+            val animeDir = resolveAnimeDir(anime)
                 ?: throw IllegalStateException("No se encontró la carpeta local del anime: ${anime.url}")
             if (episodes.isEmpty()) {
                 throw IllegalStateException("No hay episodios disponibles para guardar")
@@ -567,7 +746,7 @@ val animeDir = resolveAnimeDir(anime)
             "episodes.json guardado (${episodes.size} ep.)"
         }
     }
-    
+
     private fun writeBytesToUniFile(dir: UniFile, filename: String, bytes: ByteArray) {
         dir.findFile(filename)?.delete()
         val target = dir.createFile(filename)
@@ -618,8 +797,7 @@ val animeDir = resolveAnimeDir(anime)
         val sequelRomaji: String?,
     )
 
-
-      private fun fetchAniListMedia(queries: List<String>): AniListNode? {
+    private fun fetchAniListMedia(queries: List<String>): AniListNode? {
         val gql = """
 query (${'$'}search: String) {
   Media(search: ${'$'}search, type: ANIME) {
@@ -644,7 +822,6 @@ query (${'$'}search: String) {
               }
             }
         """.trimIndent()
-
 
         for (q in queries) {
             val clean = q.trim()
@@ -700,7 +877,6 @@ query (${'$'}search: String) {
                 ?.takeIf { it.isNotBlank() }
 
             return AniListNode(romaji, native, author, studio, sequel)
-
         }
         return null
     }
