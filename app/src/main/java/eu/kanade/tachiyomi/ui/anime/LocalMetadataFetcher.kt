@@ -55,7 +55,8 @@ object LocalMetadataFetcher {
         val name: String,
         val episodeCount: Int,
     )
-      data class CoverCandidate(
+
+    data class CoverCandidate(
         val url: String,
         val source: String, // "TMDB", "TVDB", "Bangumi"
         val lang: String,   // "en", "es", "ja", "neutral"
@@ -79,7 +80,6 @@ object LocalMetadataFetcher {
         val selectedSeason: Int,
         val episodes: List<EpisodeDetails>,
     )
-
 
     private data class TvdbEpisodeInfo(
         val name: String?,
@@ -155,7 +155,7 @@ object LocalMetadataFetcher {
         apiKey: String = DEFAULT_TMDB_API_KEY,
         preferTvdbEpisodes: Boolean = true,
     ): ResolvedMetadata? = withContext(Dispatchers.IO) {
-             val cleanKey = apiKey.trim().ifEmpty { DEFAULT_TMDB_API_KEY }
+        val cleanKey = apiKey.trim().ifEmpty { DEFAULT_TMDB_API_KEY }
         val isMovie = mediaType == "movie" || mediaType == "collection"
 
         val baseUrl = "https://api.themoviedb.org/3/$mediaType/$tmdbId".toHttpUrl().newBuilder()
@@ -166,7 +166,6 @@ object LocalMetadataFetcher {
             .build()
 
         val data = executeGetJson(baseUrl.toString()) ?: return@withContext null
-
 
         val tvdbId = data["external_ids"]?.jsonObject?.get("tvdb_id")?.jsonPrimitive?.intOrNull
         val esTitle = data[if (isMovie) "title" else "name"]?.jsonPrimitive?.content.orEmpty()
@@ -201,7 +200,7 @@ object LocalMetadataFetcher {
         }
 
         val baseStatus = mapStatusToAniZen(data["status"]?.jsonPrimitive?.content, isMovie)
-             val tmdbCoverCandidates = data["images"]?.jsonObject?.get("posters")?.jsonArray
+        val tmdbCoverCandidates = data["images"]?.jsonObject?.get("posters")?.jsonArray
             ?.mapNotNull { el ->
                 val obj = el.jsonObject
                 val path = obj["file_path"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
@@ -269,7 +268,7 @@ object LocalMetadataFetcher {
         val baseAniStudio = baseAni?.studio.orEmpty()
         val baseAniAuthor = baseAni?.author.orEmpty()
 
-               val tmdbApiBase = "https://api.themoviedb.org/3"
+        val tmdbApiBase = "https://api.themoviedb.org/3"
         val tmdbImgBase = "https://image.tmdb.org/t/p/original"
 
         if (isMovie || validSeasons.isEmpty()) {
@@ -538,14 +537,13 @@ object LocalMetadataFetcher {
         )
     }
 
-
     private fun cleanCollectionQuery(raw: String): String {
         return COLLECTION_WORD_REGEX.replace(raw, " ")
             .replace(Regex("""\s+"""), " ")
             .trim(' ', '-', ':', '–', '—')
     }
 
-       private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMetadata? {
+    private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMetadata? {
         val token = getTvdbToken() ?: return null
         val seen = mutableSetOf<String>()
         for (raw in queries) {
@@ -634,6 +632,7 @@ object LocalMetadataFetcher {
         }
         return null
     }
+
     private fun fetchTvdbPosterCandidates(
         entityType: String, // "movies" o "series"
         tvdbId: Int?,
@@ -645,10 +644,10 @@ object LocalMetadataFetcher {
         } else {
             searchTvdbSeriesId(token, queries)
         } ?: return emptyList()
-val tvdbApiHost = "https://api4." + "thetvdb.com"
-val extendedUrl = tvdbApiHost.toHttpUrl().newBuilder()
-    .addPathSegments("v4/$entityType/$resolvedId/extended")
-    .build()
+
+        val extendedUrl = "https://api4.thetvdb.com".toHttpUrl().newBuilder()
+            .addPathSegments("v4/$entityType/$resolvedId/extended")
+            .build()
 
         val req = Request.Builder()
             .url(extendedUrl)
