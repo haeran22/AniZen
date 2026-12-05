@@ -289,7 +289,7 @@ object LocalMetadataFetcher {
                     queries = listOf(esTitle, origTitle, baseRomaji),
                 )
 
-            val finalMovieDescription = tvdbOverviewEs?.takeIf { it.isNotBlank() } ?: overview
+                       val finalMovieDescription = tvdbOverviewEs?.takeIf { it.isNotBlank() } ?: overview
             val tvdbListCover = tvdbListMeta?.coverUrl?.takeIf { it.isNotBlank() }
 
             val tvdbPosters = if (!isCollection) {
@@ -299,7 +299,10 @@ object LocalMetadataFetcher {
                     queries = listOf(origTitle, esTitle, baseRomaji),
                 )
             } else {
-                emptyList()
+                tvdbListMeta?.coverUrls
+                    .orEmpty()
+                    .filter { it.isNotBlank() }
+                    .map { url -> PosterCandidate(url = url, lang = "en") }
             }
 
             val tvdbCover = tvdbListCover
