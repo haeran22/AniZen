@@ -103,17 +103,28 @@ fun LocalMetadataSearchDialog(
     var selectedSeason by remember { mutableIntStateOf(if (isPelisSource) 1000 else (detectedSeason ?: 1)) }
     var manualBgmQuery by remember { mutableStateOf("") }
 
-    fun runSearch() {
+     fun runSearch() {
         val q = searchQuery.trim()
         if (q.isEmpty()) return
         scope.launch {
             isSearching = true
             selectedItem = null
             resolvedMetadata = null
-            searchResults = LocalMetadataFetcher.searchTmdb(q, mediaType, language)
+            val baseResults = LocalMetadataFetcher.searchTmdb(q, mediaType, language)
+            val isCollectionQuery = Regex("""(?i)\b(collection|colecci[oó]n)\b""").containsMatchIn(q)
+            searchResults = if (mediaType == "movie" && isCollectionQuery) {
+                val cleanQ = Regex("""(?i)\b(collection|colecci[oó]n)\b""").replace(q, " ")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                val colResults = LocalMetadataFetcher.searchTmdb(cleanQ.ifEmpty { q }, "collection", language)
+                (colResults + baseResults).distinctBy { "${it.mediaType}_${it.id}" }
+            } else {
+                baseResults
+            }
             isSearching = false
         }
     }
+
 
     fun loadDetailsFor(item: LocalMetadataFetcher.TmdbSearchItem, season: Int?, bgmOverride: String? = null) {
         scope.launch {
@@ -395,7 +406,12 @@ fun LocalMetadataSearchDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Desplegable Cover: Bangumi / TMDB
+                                              // Desplegable Cover: Bangumi / TMDB o TVDB
+                        val isCollectionItem = selectedItem?.mediaType == "collection" ||
+                            Regex("""(?i)\b(collection|colecci[oó]n)\b""").containsMatchIn(meta.titleEs) ||
+                            Regex("""(?i)\b(collection|colecci[oó]n)\b""").containsMatchIn(meta.titleRomaji)
+                        val secondaryCoverLabel = if (isCollectionItem) "TVDB" else "TMDB"
+
                         Box(modifier = Modifier.weight(0.45f)) {
                             OutlinedButton(
                                 onClick = { coverMenuExpanded = true },
@@ -403,7 +419,7 @@ fun LocalMetadataSearchDialog(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             ) {
                                 Text(
-                                    text = if (coverSource == "bangumi") "Bangumi ▼" else "TMDB ▼",
+                                    text = if (coverSource == "bangumi") "Bangumi ▼" else "$secondaryCoverLabel ▼",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -421,7 +437,7 @@ fun LocalMetadataSearchDialog(
                                     },
                                 )
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Cover: TMDB") },
+                                    text = { Text("Cover: $secondaryCoverLabel") },
                                     enabled = !meta.tmdbCoverUrl.isNullOrBlank(),
                                     onClick = {
                                         coverMenuExpanded = false
