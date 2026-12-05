@@ -77,9 +77,14 @@ fun LocalMetadataSearchDialog(
         DETECT_SEASON_REGEX.find(folderPart)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 
-    val initialQuery = remember(anime.url, anime.title) {
+      val initialQuery = remember(anime.url, anime.title) {
         val rawName = if (anime.url.contains('/')) {
-            anime.url.substringBefore('/')
+            val subFolder = anime.url.substringAfterLast('/')
+            if (DETECT_SEASON_REGEX.containsMatchIn(subFolder)) {
+                anime.url.substringBeforeLast('/')
+            } else {
+                subFolder
+            }
         } else {
             anime.title.ifBlank { anime.url }
         }
