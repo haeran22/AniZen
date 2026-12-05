@@ -771,10 +771,9 @@ fun LocalMetadataSearchDialog(
                                 anime = anime,
                                 episodes = meta.episodes,
                                 coverUrl = activeCoverUrl,
-                            )
-                            isSaving = false
-                            result.onSuccess { msg ->
-                                context.toast(msg)
+                                                       isSaving = false
+                            if (result.isSuccess) {
+                                context.toast(result.getOrNull().orEmpty())
                                 onApplyMetadata(
                                     chosenTitle,
                                     meta.author.ifBlank { meta.studio },
@@ -786,10 +785,10 @@ fun LocalMetadataSearchDialog(
                                     validSeason,
                                 )
                                 onDismissRequest()
-
-                            }.onFailure { err ->
-                                context.toast("Error guardando archivos: ${err.message}")
+                            } else {
+                                context.toast("Error guardando archivos: ${result.exceptionOrNull()?.message}")
                             }
+
                         }
                     },
                 ) {
