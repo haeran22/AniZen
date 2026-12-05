@@ -77,13 +77,14 @@ fun LocalMetadataSearchDialog(
         DETECT_SEASON_REGEX.find(folderPart)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 
-      val initialQuery = remember(anime.url, anime.title) {
+         val isPelisSource = anime.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID
+
+    val initialQuery = remember(anime.url, anime.title, isPelisSource) {
         val rawName = if (anime.url.contains('/')) {
-            val subFolder = anime.url.substringAfterLast('/')
-            if (DETECT_SEASON_REGEX.containsMatchIn(subFolder)) {
-                anime.url.substringBeforeLast('/')
+            if (isPelisSource) {
+                anime.url.substringAfterLast('/')
             } else {
-                subFolder
+                anime.url.substringBefore('/')
             }
         } else {
             anime.title.ifBlank { anime.url }
@@ -91,8 +92,8 @@ fun LocalMetadataSearchDialog(
         rawName.replace(CLEAN_FOLDER_REGEX, " ").replace(Regex("\\s+"), " ").trim()
     }
 
+
     var searchQuery by remember { mutableStateOf(initialQuery) }
-    val isPelisSource = anime.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID
     var mediaType by remember { mutableStateOf(if (isPelisSource) "movie" else "tv") }
     var language by remember { mutableStateOf("es-MX") }
     var titleFormat by remember { mutableStateOf("romaji") }
