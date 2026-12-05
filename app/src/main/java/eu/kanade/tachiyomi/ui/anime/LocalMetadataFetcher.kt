@@ -560,20 +560,7 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         "https://thetvdb.com"
     }
 }
-    private fun buildTvdbFranchiseQueries(rawQueries: List<String>): List<String> {
-        val result = LinkedHashSet<String>()
-        for (raw in rawQueries) {
-            val cleaned = cleanCollectionQuery(raw)
-                .replace(Regex("""(?i)\b(collection|colecci[oó]n|saga|franchise|franquicia|trilogy|trilog[ií]a)\b"""), "")
-                .replace(Regex("""[\s\-:]+$"""), "")
-                .trim()
-            if (cleaned.isNotEmpty()) {
-                result.add("$cleaned Franchise")
-                result.add(cleaned)
-            }
-        }
-        return result.toList()
-    }
+   
 
       private fun buildTvdbFranchiseQueries(rawQueries: List<String>): List<String> {
         val result = LinkedHashSet<String>()
