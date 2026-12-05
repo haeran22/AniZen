@@ -87,10 +87,12 @@ object LocalMetadataFetcher {
         val aired: String?,
     )
 
-    private data class TvdbListMetadata(
+       private data class TvdbListMetadata(
         val coverUrl: String?,
         val overviewEs: String?,
+        val coverUrls: List<String> = listOfNotNull(coverUrl),
     )
+
 
     private val client by lazy { Injekt.get<NetworkHelper>().client }
     private val defaultFileSystem by lazy { Injekt.get<LocalAnimeSourceFileSystem>() }
