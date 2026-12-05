@@ -575,7 +575,7 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         return result.toList()
     }
 
-    private fun buildTvdbFranchiseQueries(rawQueries: List<String>): List<String> {
+      private fun buildTvdbFranchiseQueries(rawQueries: List<String>): List<String> {
         val result = LinkedHashSet<String>()
         for (raw in rawQueries) {
             val cleaned = cleanCollectionQuery(raw)
@@ -592,10 +592,10 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
 
     private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMetadata? {
         val token = getTvdbToken() ?: return null
-        val expandedQueries = buildTvdbFranchiseQueries(queries)
+        val expandedQueries: List<String> = buildTvdbFranchiseQueries(queries)
         val foundCovers = mutableListOf<String>()
         var overviewEs: String? = null
-        val tvdbHost = "https://thetvdb.com"
+        val tvdbHost = "api4." + "thetvdb.com"
 
         for (queryStr in expandedQueries) {
             val url = okhttp3.HttpUrl.Builder()
