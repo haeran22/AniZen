@@ -1808,12 +1808,16 @@ class PlayerViewModel @JvmOverloads constructor(
                 _hasPreviousEpisode.update { _ -> getCurrentEpisodeIndex() != 0 }
                 _hasNextEpisode.update { _ -> getCurrentEpisodeIndex() != currentPlaylist.value.size - 1 }
 
-                // ANZ -->
+                               // ANZ -->
                 if (isDifferentAnime) {
                     val defaultSpeed = playerPreferences.playerSpeed().get()
                     mpv.setPropertyDouble("speed", defaultSpeed.toDouble())
                 }
+                if (anime.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID) {
+                    updateDecoder(Decoder.HWPlus)
+                }
                 // ANZ <--
+
 
                 // Write to mpv table
                 // ANZ -->
