@@ -170,8 +170,9 @@ object LocalMetadataFetcher {
         val data = executeGetJson(baseUrl.toString()) ?: return@withContext null
 
         val tvdbId = data["external_ids"]?.jsonObject?.get("tvdb_id")?.jsonPrimitive?.intOrNull
-        val esTitle = data[if (isMovie) "title" else "name"]?.jsonPrimitive?.content.orEmpty()
-        val origTitle = data[if (isMovie) "original_title" else "original_name"]?.jsonPrimitive?.content.orEmpty()
+        val isTmdbMovie = mediaType == "movie"
+        val esTitle = data[if (isTmdbMovie) "title" else "name"]?.jsonPrimitive?.content.orEmpty()
+        val origTitle = data[if (isTmdbMovie) "original_title" else "original_name"]?.jsonPrimitive?.content.orEmpty()
         val genres = data["genres"]?.jsonArray?.mapNotNull {
             it.jsonObject["name"]?.jsonPrimitive?.content
         }.orEmpty()
@@ -274,14 +275,26 @@ object LocalMetadataFetcher {
         val tmdbImgBase = "https://image.tmdb.org/t/p/original"
 
         if (isMovie || validSeasons.isEmpty()) {
-            val isCollection = COLLECTION_WORD_REGEX.containsMatchIn(esTitle) ||
+            val isCollection = mediaType == "collection" ||
+                COLLECTION_WORD_REGEX.containsMatchIn(esTitle) ||
                 COLLECTION_WORD_REGEX.containsMatchIn(origTitle)
 
+            val enCollectionTitle = if (mediaType == "collection") {
+                val enColUrl = "$tmdbApiBase/collection/$tmdbId".toHttpUrl().newBuilder()
+                    .addQueryParameter("api_key", cleanKey)
+                    .addQueryParameter("language", "en-US")
+                    .build()
+                executeGetJson(enColUrl.toString())?.get("name")?.jsonPrimitive?.content.orEmpty()
+            } else {
+                ""
+            }
+
             val tvdbListMeta = if (isCollection) {
-                fetchTvdbCollectionListMetadata(listOf(esTitle, origTitle, baseRomaji))
+                fetchTvdbCollectionListMetadata(listOf(enCollectionTitle, origTitle, esTitle, baseRomaji))
             } else {
                 null
             }
+
 
             val tvdbOverviewEs = tvdbListMeta?.overviewEs?.takeIf { it.isNotBlank() }
                 ?: fetchTvdbMovieOverviewSpanish(
