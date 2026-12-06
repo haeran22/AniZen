@@ -94,7 +94,13 @@ object LocalMetadataFetcher {
     )
 
 
-    private val client by lazy { Injekt.get<NetworkHelper>().client }
+    private val client by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
     private val defaultFileSystem by lazy { Injekt.get<LocalAnimeSourceFileSystem>() }
 
     private fun resolveAnimeDir(anime: Anime): UniFile? {
