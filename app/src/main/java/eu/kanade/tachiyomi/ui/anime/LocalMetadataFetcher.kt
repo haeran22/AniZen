@@ -173,6 +173,11 @@ object LocalMetadataFetcher {
         val isTmdbMovie = mediaType == "movie"
         val titleKey = if (isTmdbMovie) "title" else "name"
         val origTitle = data[if (isTmdbMovie) "original_title" else "original_name"]?.jsonPrimitive?.content.orEmpty()
+        val esTitle = data[titleKey]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
+            ?: (if (language != "es-ES") executeGetJson(baseUrl.newBuilder().setQueryParameter("language", "es-ES").build().toString())?.get(titleKey)?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" } else null)
+            ?: executeGetJson(baseUrl.newBuilder().setQueryParameter("language", "en-US").build().toString())?.get(titleKey)?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
+            ?: origTitle
+
 
         val origTitle = data[if (isTmdbMovie) "original_title" else "original_name"]?.jsonPrimitive?.content.orEmpty()
         val esTitle = data[titleKey]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
