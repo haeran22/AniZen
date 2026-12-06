@@ -167,7 +167,11 @@ object LocalMetadataFetcher {
             .addQueryParameter("include_image_language", "en,es,ja,null")
             .build()
 
-        val data = executeGetJson(baseUrl.toString()) ?: return@withContext null
+            val data = executeGetJson(baseUrl.toString()) ?: return@withContext null
+
+        val tvdbId = data["external_ids"]?.jsonObject?.get("tvdb_id")?.jsonPrimitive?.intOrNull
+        val isTmdbMovie = mediaType == "movie"
+
 
         val isTmdbMovie = mediaType == "movie"
         val titleKey = if (isTmdbMovie) "title" else "name"
