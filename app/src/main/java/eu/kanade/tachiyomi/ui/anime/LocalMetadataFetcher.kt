@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -22,7 +23,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -38,8 +39,16 @@ object LocalMetadataFetcher {
 
     const val DEFAULT_TMDB_API_KEY = "1bde811060837749f3097f353c9b3a85"
     private const val TVDB_PUBLIC_KEY = "5476e702-85aa-45fd-a8da-e74df3840baf"
+    private const val TMDB_API_HOST = "api.themoviedb.org"
+    private const val TMDB_IMAGE_HOST = "image.tmdb.org"
+    private const val TVDB_API_HOST = "api4.thetvdb.com"
+    private const val TVDB_WEB_HOST = "www.thetvdb.com"
+    private const val TVDB_ARTWORKS_HOST = "artworks.thetvdb.com"
+    private const val ANILIST_HOST = "graphql.anilist.co"
+    private const val BANGUMI_HOST = "api.bgm.tv"
+
     private var cachedTvdbToken: String? = null
-    private val COLLECTION_WORD_REGEX = Regex("""(?i)\b(collection|colecci[oó]n)\b""")
+    private val COLLECTION_WORD_REGEX = Regex("""(?i)\b(collection|colecci[oó]n|saga|franchise|franquicia|trilogy|trilog[ií]a)\b""")
 
     data class TmdbSearchItem(
         val id: Int,
@@ -87,12 +96,11 @@ object LocalMetadataFetcher {
         val aired: String?,
     )
 
-       private data class TvdbListMetadata(
+    private data class TvdbListMetadata(
         val coverUrl: String?,
         val overviewEs: String?,
         val coverUrls: List<String> = listOfNotNull(coverUrl),
     )
-
 
     private val client by lazy { Injekt.get<NetworkHelper>().client }
     private val defaultFileSystem by lazy { Injekt.get<LocalAnimeSourceFileSystem>() }
@@ -111,6 +119,11 @@ object LocalMetadataFetcher {
         }
     }
 
+    private fun tmdbImageUrl(size: String, filePath: String): String {
+        val cleanPath = filePath.trimStart('/')
+        return "https://$TMDB_IMAGE_HOST/t/p/$size/$cleanPath"
+    }
+
     suspend fun searchTmdb(
         query: String,
         mediaType: String,
@@ -118,7 +131,10 @@ object LocalMetadataFetcher {
         apiKey: String = DEFAULT_TMDB_API_KEY,
     ): List<TmdbSearchItem> = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim().ifEmpty { DEFAULT_TMDB_API_KEY }
-        val url = "https://api.themoviedb.org/3/search/$mediaType".toHttpUrl().newBuilder()
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host(TMDB_API_HOST)
+            .addPathSegments("3/search/$mediaType")
             .addQueryParameter("api_key", cleanKey)
             .addQueryParameter("language", language)
             .addQueryParameter("query", query.trim())
@@ -126,15 +142,15 @@ object LocalMetadataFetcher {
             .build()
 
         val root = executeGetJson(url.toString()) ?: return@withContext emptyList()
-        val results = root["results"]?.jsonArray ?: return@withContext emptyList()
+        val results = root["results"] as? JsonArray ?: return@withContext emptyList()
 
         results.take(15).mapNotNull { el ->
-            val obj = el.jsonObject
+            val obj = el as? JsonObject ?: return@mapNotNull null
             val id = obj["id"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-            val isTv = mediaType == "tv"
-            val title = obj[if (isTv) "name" else "title"]?.jsonPrimitive?.content.orEmpty()
-            val orig = obj[if (isTv) "original_name" else "original_title"]?.jsonPrimitive?.content.orEmpty()
-            val date = obj[if (isTv) "first_air_date" else "release_date"]?.jsonPrimitive?.content.orEmpty()
+            val isMovieItem = mediaType == "movie"
+            val title = obj[if (isMovieItem) "title" else "name"]?.jsonPrimitive?.content.orEmpty()
+            val orig = obj[if (isMovieItem) "original_title" else "original_name"]?.jsonPrimitive?.content.orEmpty()
+            val date = obj[if (isMovieItem) "release_date" else "first_air_date"]?.jsonPrimitive?.content.orEmpty()
             val posterPath = obj["poster_path"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
 
             TmdbSearchItem(
@@ -143,7 +159,7 @@ object LocalMetadataFetcher {
                 title = title,
                 originalTitle = orig,
                 year = if (date.length >= 4) date.substring(0, 4) else "—",
-                posterUrl = posterPath?.let { "https://image.tmdb.org/t/p/w342$it" },
+                posterUrl = posterPath?.let { tmdbImageUrl("w342", it) },
             )
         }
     }
@@ -159,53 +175,83 @@ object LocalMetadataFetcher {
     ): ResolvedMetadata? = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim().ifEmpty { DEFAULT_TMDB_API_KEY }
         val isMovie = mediaType == "movie" || mediaType == "collection"
+        val isTmdbMovie = mediaType == "movie"
 
-        val baseUrl = "https://api.themoviedb.org/3/$mediaType/$tmdbId".toHttpUrl().newBuilder()
+        val baseUrl = HttpUrl.Builder()
+            .scheme("https")
+            .host(TMDB_API_HOST)
+            .addPathSegments("3/$mediaType/$tmdbId")
             .addQueryParameter("api_key", cleanKey)
             .addQueryParameter("language", language)
-            .addQueryParameter("append_to_response", "external_ids,images")
+            .addQueryParameter("append_to_response", "external_ids,images,credits")
             .addQueryParameter("include_image_language", "en,es,ja,null")
             .build()
 
         val data = executeGetJson(baseUrl.toString()) ?: return@withContext null
 
-        val tvdbId = data["external_ids"]?.jsonObject?.get("tvdb_id")?.jsonPrimitive?.intOrNull
-                val isTmdbMovie = mediaType == "movie"
-        val esTitle = data[if (isTmdbMovie) "title" else "name"]?.jsonPrimitive?.content.orEmpty()
+        val tvdbId = (data["external_ids"] as? JsonObject)?.get("tvdb_id")?.jsonPrimitive?.intOrNull
+        var esTitle = data[if (isTmdbMovie) "title" else "name"]?.jsonPrimitive?.content.orEmpty()
         val origTitle = data[if (isTmdbMovie) "original_title" else "original_name"]?.jsonPrimitive?.content.orEmpty()
-        val genres = data["genres"]?.jsonArray?.mapNotNull {
-            it.jsonObject["name"]?.jsonPrimitive?.content
+        val rawDate = data[if (isTmdbMovie) "release_date" else "first_air_date"]?.jsonPrimitive?.content.orEmpty()
+        val releaseYear = if (rawDate.length >= 4) rawDate.substring(0, 4) else null
+
+        val genres = (data["genres"] as? JsonArray)?.mapNotNull {
+            (it as? JsonObject)?.get("name")?.jsonPrimitive?.content
         }.orEmpty()
-        val isAnimation = data["genres"]?.jsonArray?.any {
-            it.jsonObject["id"]?.jsonPrimitive?.intOrNull == 16
+        val isAnimation = (data["genres"] as? JsonArray)?.any {
+            (it as? JsonObject)?.get("id")?.jsonPrimitive?.intOrNull == 16
         } == true
 
         var overview = data["overview"]?.jsonPrimitive?.content.orEmpty()
-        val tmdbCreators = data["created_by"]?.jsonArray?.mapNotNull {
-            it.jsonObject["name"]?.jsonPrimitive?.content?.takeIf { n -> n.isNotBlank() }
+        val tmdbDirectors = ((data["credits"] as? JsonObject)?.get("crew") as? JsonArray)
+            ?.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val job = obj["job"]?.jsonPrimitive?.content.orEmpty()
+                if (job.equals("Director", ignoreCase = true)) {
+                    obj["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            }
+            ?.distinct()
+            ?.joinToString(", ")
+            .orEmpty()
+        val tmdbCreators = (data["created_by"] as? JsonArray)?.mapNotNull {
+            (it as? JsonObject)?.get("name")?.jsonPrimitive?.content?.takeIf { n -> n.isNotBlank() }
         }?.joinToString(", ").orEmpty()
-        if (overview.isBlank() && language != "es-ES") {
-            val fbUrl = "https://api.themoviedb.org/3/$mediaType/$tmdbId".toHttpUrl().newBuilder()
+        val tmdbPeopleForAuthor = tmdbDirectors.ifBlank { tmdbCreators }
+
+        if ((overview.isBlank() || esTitle.isBlank()) && language != "es-ES") {
+            val fbUrl = HttpUrl.Builder()
+                .scheme("https")
+                .host(TMDB_API_HOST)
+                .addPathSegments("3/$mediaType/$tmdbId")
                 .addQueryParameter("api_key", cleanKey)
                 .addQueryParameter("language", "es-ES")
                 .build()
-            overview = executeGetJson(fbUrl.toString())?.get("overview")?.jsonPrimitive?.content.orEmpty()
+            val fbData = executeGetJson(fbUrl.toString())
+            if (overview.isBlank()) {
+                overview = fbData?.get("overview")?.jsonPrimitive?.content.orEmpty()
+            }
+            if (esTitle.isBlank()) {
+                esTitle = fbData?.get(if (isTmdbMovie) "title" else "name")?.jsonPrimitive?.content.orEmpty()
+            }
         }
 
         val tmdbStudios = if (isMovie) {
-            data["production_companies"]?.jsonArray?.mapNotNull {
-                it.jsonObject["name"]?.jsonPrimitive?.content
+            (data["production_companies"] as? JsonArray)?.mapNotNull {
+                (it as? JsonObject)?.get("name")?.jsonPrimitive?.content
             }?.joinToString(", ").orEmpty()
         } else {
-            (data["production_companies"]?.jsonArray ?: data["networks"]?.jsonArray)
-                ?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.content }
+            ((data["production_companies"] as? JsonArray) ?: (data["networks"] as? JsonArray))
+                ?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.content }
                 ?.joinToString(", ").orEmpty()
         }
 
         val baseStatus = mapStatusToAniZen(data["status"]?.jsonPrimitive?.content, isMovie)
-        val tmdbCoverCandidates = data["images"]?.jsonObject?.get("posters")?.jsonArray
+        val tmdbCoverCandidates = ((data["images"] as? JsonObject)?.get("posters") as? JsonArray)
             ?.mapNotNull { el ->
-                val obj = el.jsonObject
+                val obj = el as? JsonObject ?: return@mapNotNull null
                 val path = obj["file_path"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
                     ?: return@mapNotNull null
                 val rawLang = obj["iso_639_1"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
@@ -217,7 +263,7 @@ object LocalMetadataFetcher {
                     else -> rawLang
                 }
                 CoverCandidate(
-                    url = "https://image.tmdb.org/t/p/original$path",
+                    url = tmdbImageUrl("original", path),
                     source = "TMDB",
                     lang = lang,
                 )
@@ -234,15 +280,15 @@ object LocalMetadataFetcher {
 
         val fallbackSeriesPoster = data["poster_path"]?.jsonPrimitive?.content
             ?.takeIf { it.isNotBlank() && it != "null" }
-            ?.let { "https://image.tmdb.org/t/p/original$it" }
+            ?.let { tmdbImageUrl("original", it) }
 
         val seriesPoster = tmdbCoverCandidates.firstOrNull { it.lang == "en" }?.url
             ?: tmdbCoverCandidates.firstOrNull()?.url
             ?: fallbackSeriesPoster
 
         val validSeasons = if (!isMovie) {
-            data["seasons"]?.jsonArray?.mapNotNull { sEl ->
-                val sObj = sEl.jsonObject
+            (data["seasons"] as? JsonArray)?.mapNotNull { sEl ->
+                val sObj = sEl as? JsonObject ?: return@mapNotNull null
                 val sNum = sObj["season_number"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
                 val epCount = sObj["episode_count"]?.jsonPrimitive?.intOrNull ?: 0
                 if (epCount <= 0) return@mapNotNull null
@@ -271,26 +317,26 @@ object LocalMetadataFetcher {
         val baseAniStudio = baseAni?.studio.orEmpty()
         val baseAniAuthor = baseAni?.author.orEmpty()
 
-        val tmdbApiBase = "https://api.themoviedb.org/3"
-        val tmdbImgBase = "https://image.tmdb.org/t/p/original"
-
         if (isMovie || validSeasons.isEmpty()) {
+            val enUrl = HttpUrl.Builder()
+                .scheme("https")
+                .host(TMDB_API_HOST)
+                .addPathSegments("3/$mediaType/$tmdbId")
+                .addQueryParameter("api_key", cleanKey)
+                .addQueryParameter("language", "en-US")
+                .build()
+            val enData = executeGetJson(enUrl.toString())
+            val enTitle = enData?.get(if (isTmdbMovie) "title" else "name")?.jsonPrimitive?.content
+                ?.takeIf { it.isNotBlank() && it != "null" }
+                ?: origTitle.ifBlank { esTitle }
+
             val isCollection = mediaType == "collection" ||
                 COLLECTION_WORD_REGEX.containsMatchIn(esTitle) ||
-                COLLECTION_WORD_REGEX.containsMatchIn(origTitle)
-
-            val enCollectionTitle = if (mediaType == "collection") {
-                val enColUrl = "$tmdbApiBase/collection/$tmdbId".toHttpUrl().newBuilder()
-                    .addQueryParameter("api_key", cleanKey)
-                    .addQueryParameter("language", "en-US")
-                    .build()
-                executeGetJson(enColUrl.toString())?.get("name")?.jsonPrimitive?.content.orEmpty()
-            } else {
-                ""
-            }
+                COLLECTION_WORD_REGEX.containsMatchIn(origTitle) ||
+                COLLECTION_WORD_REGEX.containsMatchIn(enTitle)
 
             val tvdbListMeta = if (isCollection) {
-                fetchTvdbCollectionListMetadata(listOf(enCollectionTitle, origTitle, esTitle, baseRomaji))
+                fetchTvdbCollectionListMetadata(listOf(enTitle, origTitle, esTitle, baseRomaji))
             } else {
                 null
             }
@@ -299,7 +345,8 @@ object LocalMetadataFetcher {
                 ?: if (!isCollection) {
                     fetchTvdbMovieOverviewSpanish(
                         tvdbId = tvdbId,
-                        queries = listOf(esTitle, origTitle, baseRomaji),
+                        queries = listOf(enTitle, origTitle, esTitle, baseRomaji),
+                        year = releaseYear,
                     )
                 } else {
                     null
@@ -312,7 +359,8 @@ object LocalMetadataFetcher {
                 fetchTvdbPosterCandidates(
                     entityType = "movies",
                     tvdbId = tvdbId,
-                    queries = listOf(origTitle, esTitle, baseRomaji),
+                    queries = listOf(enTitle, origTitle, esTitle, baseRomaji),
+                    year = releaseYear,
                 )
             } else {
                 tvdbListMeta?.coverUrls
@@ -321,21 +369,11 @@ object LocalMetadataFetcher {
                     .map { url -> CoverCandidate(url = url, source = "TVDB", lang = "en") }
             }
 
-
-
             val tvdbCover = tvdbListCover
                 ?: tvdbPosters.firstOrNull { it.lang == "en" }?.url
                 ?: tvdbPosters.firstOrNull()?.url
 
             val movieEpisodes = if (isMovie) {
-                val enUrl = "$tmdbApiBase/movie/$tmdbId".toHttpUrl().newBuilder()
-                    .addQueryParameter("api_key", cleanKey)
-                    .addQueryParameter("language", "en-US")
-                    .build()
-                val enData = executeGetJson(enUrl.toString())
-                val enTitle = enData?.get("title")?.jsonPrimitive?.content
-                    ?.takeIf { it.isNotBlank() && it != "null" }
-                    ?: origTitle.ifBlank { esTitle }
                 val rawReleaseDate = (enData?.get("release_date") ?: data["release_date"])
                     ?.jsonPrimitive?.content
                     ?.takeIf { it.isNotBlank() && it != "null" }
@@ -377,9 +415,9 @@ object LocalMetadataFetcher {
 
             return@withContext ResolvedMetadata(
                 titleRomaji = baseRomaji,
-                titleEs = esTitle,
+                titleEs = esTitle.ifBlank { enTitle },
                 titleNative = baseNative,
-                author = baseAniAuthor.ifBlank { tmdbCreators },
+                author = baseAniAuthor.ifBlank { tmdbPeopleForAuthor },
                 studio = baseAniStudio.ifBlank { tmdbStudios },
                 description = finalMovieDescription,
                 genres = genres,
@@ -395,7 +433,10 @@ object LocalMetadataFetcher {
             )
         }
 
-        val seasonUrl = "$tmdbApiBase/tv/$tmdbId/season/$targetSeason".toHttpUrl().newBuilder()
+        val seasonUrl = HttpUrl.Builder()
+            .scheme("https")
+            .host(TMDB_API_HOST)
+            .addPathSegments("3/tv/$tmdbId/season/$targetSeason")
             .addQueryParameter("api_key", cleanKey)
             .addQueryParameter("language", language)
             .build()
@@ -403,13 +444,16 @@ object LocalMetadataFetcher {
 
         var seasonOverview = seasonData?.get("overview")?.jsonPrimitive?.content.orEmpty()
         var fallbackEpisodes = emptyList<JsonObject>()
-        val rawEpArray = seasonData?.get("episodes")?.jsonArray.orEmpty()
+        val rawEpArray = (seasonData?.get("episodes") as? JsonArray).orEmpty()
 
         if (language != "es-ES" && (seasonOverview.isBlank() || rawEpArray.any {
-                isGenericEpisodeTitle(it.jsonObject["name"]?.jsonPrimitive?.content)
+                isGenericEpisodeTitle((it as? JsonObject)?.get("name")?.jsonPrimitive?.content)
             })
         ) {
-            val esSeasonUrl = "$tmdbApiBase/tv/$tmdbId/season/$targetSeason".toHttpUrl().newBuilder()
+            val esSeasonUrl = HttpUrl.Builder()
+                .scheme("https")
+                .host(TMDB_API_HOST)
+                .addPathSegments("3/tv/$tmdbId/season/$targetSeason")
                 .addQueryParameter("api_key", cleanKey)
                 .addQueryParameter("language", "es-ES")
                 .build()
@@ -417,11 +461,13 @@ object LocalMetadataFetcher {
             if (seasonOverview.isBlank()) {
                 seasonOverview = esSeasonData?.get("overview")?.jsonPrimitive?.content.orEmpty()
             }
-            fallbackEpisodes = esSeasonData?.get("episodes")?.jsonArray?.map { it.jsonObject }.orEmpty()
+            fallbackEpisodes = (esSeasonData?.get("episodes") as? JsonArray)
+                ?.mapNotNull { it as? JsonObject }
+                .orEmpty()
         }
 
         val needsTvdb = preferTvdbEpisodes || rawEpArray.isEmpty() || rawEpArray.any { epEl ->
-            val primaryName = epEl.jsonObject["name"]?.jsonPrimitive?.content
+            val primaryName = (epEl as? JsonObject)?.get("name")?.jsonPrimitive?.content
             isGenericEpisodeTitle(primaryName)
         }
         val tvdbEpisodesMap = if (needsTvdb) {
@@ -434,7 +480,7 @@ object LocalMetadataFetcher {
             emptyMap()
         }
 
-              val tvdbSeriesPosters = fetchTvdbPosterCandidates(
+        val tvdbSeriesPosters = fetchTvdbPosterCandidates(
             entityType = "series",
             tvdbId = tvdbId,
             queries = listOf(origTitle, esTitle, baseRomaji),
@@ -447,7 +493,7 @@ object LocalMetadataFetcher {
         val seasonPoster = tmdbCoverCandidates.firstOrNull { it.lang == "en" }?.url
             ?: seasonData?.get("poster_path")?.jsonPrimitive?.content
                 ?.takeIf { it.isNotBlank() && it != "null" }
-                ?.let { "$tmdbImgBase$it" }
+                ?.let { tmdbImageUrl("original", it) }
             ?: seriesPoster
 
         val seasonName = seasonData?.get("name")?.jsonPrimitive?.content
@@ -466,7 +512,7 @@ object LocalMetadataFetcher {
             esTitle
         }
         val seasonStudio = seasonAni?.studio?.takeIf { it.isNotBlank() } ?: baseAniStudio.ifBlank { tmdbStudios }
-        val seasonAuthor = seasonAni?.author?.takeIf { it.isNotBlank() } ?: baseAniAuthor.ifBlank { tmdbCreators }
+        val seasonAuthor = seasonAni?.author?.takeIf { it.isNotBlank() } ?: baseAniAuthor.ifBlank { tmdbPeopleForAuthor }
 
         val maxSeason = validSeasons.filter { it.seasonNumber > 0 }.maxOfOrNull { it.seasonNumber } ?: targetSeason
         val seasonStatus = if (targetSeason in 1 until maxSeason) SAnime.COMPLETED else baseStatus
@@ -499,7 +545,7 @@ object LocalMetadataFetcher {
 
         val episodesList = if (rawEpArray.isNotEmpty()) {
             rawEpArray.mapIndexedNotNull { idx, epEl ->
-                val epObj = epEl.jsonObject
+                val epObj = epEl as? JsonObject ?: return@mapIndexedNotNull null
                 val epNum = epObj["episode_number"]?.jsonPrimitive?.intOrNull ?: return@mapIndexedNotNull null
                 val fbObj = fallbackEpisodes.getOrNull(idx)
                 val tmdbTitle = epObj["name"]?.jsonPrimitive?.content?.takeIf { !isGenericEpisodeTitle(it) }
@@ -568,23 +614,21 @@ object LocalMetadataFetcher {
             .trim(' ', '-', ':', '–', '—')
     }
 
-private fun normalizeTvdbImageUrl(raw: String?): String? {
-    val clean = raw?.trim()?.takeIf { it.isNotBlank() && it != "null" } ?: return null
-    if (clean.startsWith("http")) return clean
-    val path = if (clean.startsWith("/")) clean else "/$clean"
-    return if (path.startsWith("/banners/")) {
-        "https://artworks.thetvdb.com$path"
-    } else {
-        "https://thetvdb.com"
+    private fun normalizeTvdbImageUrl(raw: String?): String? {
+        val clean = raw?.trim()?.takeIf { it.isNotBlank() && it != "null" } ?: return null
+        if (clean.startsWith("http")) return clean
+        val path = if (clean.startsWith("/")) clean else "/$clean"
+        return if (path.startsWith("/banners/")) {
+            "https://$TVDB_ARTWORKS_HOST$path"
+        } else {
+            "https://$TVDB_ARTWORKS_HOST/banners$path"
+        }
     }
-}
-   
 
-      private fun buildTvdbFranchiseQueries(rawQueries: List<String>): List<String> {
+    private fun buildTvdbFranchiseQueries(rawQueries: List<String>): List<String> {
         val result = LinkedHashSet<String>()
         for (raw in rawQueries) {
             val cleaned = cleanCollectionQuery(raw)
-                .replace(Regex("""(?i)\b(collection|colecci[oó]n|saga|franchise|franquicia|trilogy|trilog[ií]a)\b"""), "")
                 .replace(Regex("""[\s\-:]+$"""), "")
                 .trim()
             if (cleaned.isNotEmpty()) {
@@ -595,13 +639,13 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         return result.toList()
     }
 
-              private fun fetchTvdbListWebPosters(listSlug: String): List<String> {
+    private fun fetchTvdbListWebPosters(listSlug: String): List<String> {
         val cleanSlug = listSlug.trim().removePrefix("/").removePrefix("lists/")
         if (cleanSlug.isEmpty()) return emptyList()
 
-        val webUrl = okhttp3.HttpUrl.Builder()
+        val webUrl = HttpUrl.Builder()
             .scheme("https")
-            .host("www." + "thetvdb.com")
+            .host(TVDB_WEB_HOST)
             .addPathSegments("lists/$cleanSlug")
             .build()
         val req = Request.Builder()
@@ -616,7 +660,6 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         }.getOrNull() ?: return emptyList()
 
         val found = LinkedHashSet<String>()
-        // 1. Extraer enlaces <a ... rel="artwork_posters" ... href="..."> o href antes de rel
         val anchorRegex = Regex("""<a\b[^>]*\brel=["']artwork_posters["'][^>]*>""", RegexOption.IGNORE_CASE)
         val hrefRegex = Regex("""\bhref=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
@@ -626,7 +669,6 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
             normalizeTvdbImageUrl(rawHref)?.let { found.add(it) }
         }
 
-        // 2. Respaldo por si alguna URL quedó directa en /banners/v4/list/
         if (found.isEmpty()) {
             val directRegex = Regex("""https?://artworks\.thetvdb\.com/banners/v4/list/[^"'\s<>]+\.(?:jpg|jpeg|png|webp)""", RegexOption.IGNORE_CASE)
             for (m in directRegex.findAll(html)) {
@@ -642,12 +684,11 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         val expandedQueries: List<String> = buildTvdbFranchiseQueries(queries)
         val foundCovers = mutableListOf<String>()
         var overviewEs: String? = null
-        val tvdbHost = "api4." + "thetvdb.com"
 
         for (queryStr in expandedQueries) {
-            val url = okhttp3.HttpUrl.Builder()
+            val url = HttpUrl.Builder()
                 .scheme("https")
-                .host(tvdbHost)
+                .host(TVDB_API_HOST)
                 .addPathSegments("v4/search")
                 .addQueryParameter("query", queryStr)
                 .addQueryParameter("type", "list")
@@ -662,17 +703,17 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                 client.newCall(req).execute().use { resp ->
                     if (resp.code == 401) cachedTvdbToken = null
                     if (!resp.isSuccessful) null
-                    else json.parseToJsonElement(resp.body.string()) as? kotlinx.serialization.json.JsonObject
+                    else json.parseToJsonElement(resp.body.string()) as? JsonObject
                 }
             }.getOrNull() ?: continue
 
-            val hits = (respJson["data"] as? kotlinx.serialization.json.JsonArray)
-                ?.mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+            val hits = (respJson["data"] as? JsonArray)
+                ?.mapNotNull { it as? JsonObject }
                 ?: continue
             if (hits.isEmpty()) continue
 
             val sortedHits = hits.sortedWith(
-                compareByDescending<kotlinx.serialization.json.JsonObject> {
+                compareByDescending<JsonObject> {
                     it["isOfficial"]?.jsonPrimitive?.content == "true"
                 }.thenByDescending {
                     it["name"]?.jsonPrimitive?.content?.contains("Franchise", ignoreCase = true) == true
@@ -687,9 +728,9 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                 ?.takeIf { it.isNotBlank() && it != "null" }
 
             if (listId != null) {
-                val extUrl = okhttp3.HttpUrl.Builder()
+                val extUrl = HttpUrl.Builder()
                     .scheme("https")
-                    .host(tvdbHost)
+                    .host(TVDB_API_HOST)
                     .addPathSegments("v4/lists/$listId/extended")
                     .build()
                 val extReq = Request.Builder()
@@ -700,32 +741,29 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                 val extJson = runCatching {
                     client.newCall(extReq).execute().use { resp ->
                         if (!resp.isSuccessful) null
-                        else json.parseToJsonElement(resp.body.string()) as? kotlinx.serialization.json.JsonObject
+                        else json.parseToJsonElement(resp.body.string()) as? JsonObject
                     }
                 }.getOrNull()
-                val extData = extJson?.get("data") as? kotlinx.serialization.json.JsonObject
+                val extData = extJson?.get("data") as? JsonObject
 
                 if (listSlug == null) {
                     listSlug = extData?.get("url")?.jsonPrimitive?.content
                         ?.takeIf { it.isNotBlank() && it != "null" }
                 }
 
-                // 1. Portada principal desde /extended
                 normalizeTvdbImageUrl(extData?.get("image")?.jsonPrimitive?.content)?.let {
                     if (it !in foundCovers) foundCovers.add(it)
                 }
 
-                // 2. Todos los pósters adicionales de la pestaña Posters (rel="artwork_posters")
                 if (listSlug != null) {
                     for (webPoster in fetchTvdbListWebPosters(listSlug)) {
                         if (webPoster !in foundCovers) foundCovers.add(webPoster)
                     }
                 }
 
-                // 3. Sinopsis en español de la lista
-                val transUrl = okhttp3.HttpUrl.Builder()
+                val transUrl = HttpUrl.Builder()
                     .scheme("https")
-                    .host(tvdbHost)
+                    .host(TVDB_API_HOST)
                     .addPathSegments("v4/lists/$listId/translations/spa")
                     .build()
                 val transReq = Request.Builder()
@@ -736,10 +774,10 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                 val transJson = runCatching {
                     client.newCall(transReq).execute().use { resp ->
                         if (!resp.isSuccessful) null
-                        else json.parseToJsonElement(resp.body.string()) as? kotlinx.serialization.json.JsonObject
+                        else json.parseToJsonElement(resp.body.string()) as? JsonObject
                     }
                 }.getOrNull()
-                val transData = transJson?.get("data") as? kotlinx.serialization.json.JsonObject
+                val transData = transJson?.get("data") as? JsonObject
                 overviewEs = transData?.get("overview")?.jsonPrimitive?.content
                     ?.takeIf { it.isNotBlank() && it != "null" }
             }
@@ -756,7 +794,7 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
 
             if (overviewEs == null) {
                 for (hit in sortedHits) {
-                    val overviewsObj = hit["overviews"] as? kotlinx.serialization.json.JsonObject
+                    val overviewsObj = hit["overviews"] as? JsonObject
                     val candidateOverview = overviewsObj?.get("spa")?.jsonPrimitive?.content
                         ?.takeIf { it.isNotBlank() && it != "null" }
                         ?: hit["overview"]?.jsonPrimitive?.content
@@ -779,21 +817,23 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         return null
     }
 
-
-     private fun fetchTvdbPosterCandidates(
+    private fun fetchTvdbPosterCandidates(
         entityType: String, // "movies" o "series"
         tvdbId: Int?,
         queries: List<String>,
         seasonNumber: Int? = null,
+        year: String? = null,
     ): List<CoverCandidate> {
         val token = getTvdbToken() ?: return emptyList()
         val resolvedId = tvdbId ?: if (entityType == "movies") {
-            searchTvdbMovieId(token, queries)
+            searchTvdbMovieId(token, queries, year)
         } else {
             searchTvdbSeriesId(token, queries)
         } ?: return emptyList()
 
-        val extendedUrl = "https://api4.thetvdb.com".toHttpUrl().newBuilder()
+        val extendedUrl = HttpUrl.Builder()
+            .scheme("https")
+            .host(TVDB_API_HOST)
             .addPathSegments("v4/$entityType/$resolvedId/extended")
             .build()
 
@@ -805,26 +845,24 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         val respJson = runCatching {
             client.newCall(req).execute().use { resp ->
                 if (resp.code == 401) cachedTvdbToken = null
-                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()) as? JsonObject
             }
         }.getOrNull() ?: return emptyList()
 
-        val dataObj = respJson["data"]?.jsonObject ?: return emptyList()
-        val artworks = dataObj["artworks"]?.jsonArray
+        val dataObj = respJson["data"] as? JsonObject ?: return emptyList()
+        val artworks = dataObj["artworks"] as? JsonArray
 
-        // Buscar IDs e imagen directa de la temporada si se solicitó una temporada específica
         var targetSeasonIds = emptySet<Int>()
         var directSeasonCoverUrl: String? = null
         if (entityType == "series" && seasonNumber != null && seasonNumber > 0) {
-            val seasonsArray = dataObj["seasons"]?.jsonArray.orEmpty()
+            val seasonsArray = (dataObj["seasons"] as? JsonArray).orEmpty()
             val matchingSeasons = seasonsArray.mapNotNull { el ->
-                val sObj = el.jsonObject
+                val sObj = el as? JsonObject ?: return@mapNotNull null
                 val num = sObj["number"]?.jsonPrimitive?.intOrNull
                 if (num == seasonNumber) sObj else null
             }
-            // Priorizar temporadas oficiales ("official") sobre DVD/Absolute
             val officialSeasons = matchingSeasons.filter { sObj ->
-                sObj["type"]?.jsonObject?.get("type")?.jsonPrimitive?.content == "official"
+                (sObj["type"] as? JsonObject)?.get("type")?.jsonPrimitive?.content == "official"
             }.ifEmpty { matchingSeasons }
 
             targetSeasonIds = officialSeasons.mapNotNull { it["id"]?.jsonPrimitive?.intOrNull }.toSet()
@@ -833,9 +871,9 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
             }
         }
 
-        fun parseArtworks(filterBlock: (kotlinx.serialization.json.JsonObject) -> Boolean): List<CoverCandidate> {
+        fun parseArtworks(filterBlock: (JsonObject) -> Boolean): List<CoverCandidate> {
             return artworks?.mapNotNull { el ->
-                val obj = el.jsonObject
+                val obj = el as? JsonObject ?: return@mapNotNull null
                 if (!filterBlock(obj)) return@mapNotNull null
 
                 val rawImg = obj["image"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
@@ -861,7 +899,6 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         val candidates = mutableListOf<CoverCandidate>()
 
         if (entityType == "series" && seasonNumber != null && seasonNumber > 0) {
-            // 1. Pósters de temporada (type == 7) vinculados al seasonId
             if (targetSeasonIds.isNotEmpty()) {
                 candidates.addAll(
                     parseArtworks { obj ->
@@ -871,7 +908,6 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                     },
                 )
             }
-            // 2. Imagen principal de la temporada en data.seasons si no vino duplicada
             if (directSeasonCoverUrl != null && candidates.none { it.url == directSeasonCoverUrl }) {
                 candidates.add(
                     0,
@@ -884,7 +920,6 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
             }
         }
 
-        // 3. Si es película, colección (seasonNumber == null), o esa temporada no tuvo pósters propios, usar los generales
         if (candidates.isEmpty()) {
             val posterType = if (entityType == "movies") 14 else 2
             candidates.addAll(
@@ -907,11 +942,19 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
             }
     }
 
-    private fun fetchTvdbMovieOverviewSpanish(tvdbId: Int?, queries: List<String>): String? {
+    private fun fetchTvdbMovieOverviewSpanish(
+        tvdbId: Int?,
+        queries: List<String>,
+        year: String? = null,
+    ): String? {
         val token = getTvdbToken() ?: return null
-        val resolvedMovieId = tvdbId ?: searchTvdbMovieId(token, queries) ?: return null
+        val resolvedMovieId = tvdbId ?: searchTvdbMovieId(token, queries, year) ?: return null
 
-        val transUrl = "https://api4.thetvdb.com/v4/movies/$resolvedMovieId/translations/spa"
+        val transUrl = HttpUrl.Builder()
+            .scheme("https")
+            .host(TVDB_API_HOST)
+            .addPathSegments("v4/movies/$resolvedMovieId/translations/spa")
+            .build()
         val req = Request.Builder()
             .url(transUrl)
             .header("Authorization", "Bearer $token")
@@ -920,39 +963,60 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         val respJson = runCatching {
             client.newCall(req).execute().use { resp ->
                 if (resp.code == 401) cachedTvdbToken = null
-                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()) as? JsonObject
             }
         }.getOrNull() ?: return null
 
-        return respJson["data"]?.jsonObject
+        return (respJson["data"] as? JsonObject)
             ?.get("overview")?.jsonPrimitive?.content
             ?.takeIf { it.isNotBlank() && it != "null" }
     }
 
-    private fun searchTvdbMovieId(token: String, queries: List<String>): Int? {
+    private fun searchTvdbMovieId(
+        token: String,
+        queries: List<String>,
+        year: String? = null,
+    ): Int? {
         val seen = mutableSetOf<String>()
+        val cleanYear = year?.trim()?.takeIf { it.length == 4 && it.all { c -> c.isDigit() } }
         for (raw in queries) {
             val q = cleanCollectionQuery(raw)
             if (q.isEmpty() || !seen.add(q.lowercase())) continue
-            val url = "https://api4.thetvdb.com/v4/search".toHttpUrl().newBuilder()
+            val urlBuilder = HttpUrl.Builder()
+                .scheme("https")
+                .host(TVDB_API_HOST)
+                .addPathSegments("v4/search")
                 .addQueryParameter("query", q)
                 .addQueryParameter("type", "movie")
-                .addQueryParameter("limit", "5")
-                .build()
+                .addQueryParameter("limit", "10")
+            if (cleanYear != null) {
+                urlBuilder.addQueryParameter("year", cleanYear)
+            }
             val req = Request.Builder()
-                .url(url)
+                .url(urlBuilder.build())
                 .header("Authorization", "Bearer $token")
                 .header("Accept", "application/json")
                 .build()
             val respJson = runCatching {
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()) as? JsonObject
                 }
             }.getOrNull() ?: continue
 
-            val firstHit = respJson["data"]?.jsonArray?.firstOrNull()?.jsonObject ?: continue
-            val movieId = firstHit["tvdb_id"]?.jsonPrimitive?.content?.toIntOrNull()
-                ?: firstHit["id"]?.jsonPrimitive?.content?.substringAfterLast("-")?.toIntOrNull()
+            val hits = (respJson["data"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+            if (hits.isEmpty()) continue
+
+            val bestHit = if (cleanYear != null) {
+                hits.firstOrNull { hit ->
+                    hit["year"]?.jsonPrimitive?.content == cleanYear ||
+                        hit["first_air_time"]?.jsonPrimitive?.content?.startsWith(cleanYear) == true
+                } ?: hits.first()
+            } else {
+                hits.first()
+            }
+
+            val movieId = bestHit["tvdb_id"]?.jsonPrimitive?.content?.toIntOrNull()
+                ?: bestHit["id"]?.jsonPrimitive?.content?.substringAfterLast("-")?.toIntOrNull()
             if (movieId != null) return movieId
         }
         return null
@@ -971,17 +1035,22 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         val payload = buildJsonObject {
             put("apikey", TVDB_PUBLIC_KEY)
         }.toString()
+        val loginUrl = HttpUrl.Builder()
+            .scheme("https")
+            .host(TVDB_API_HOST)
+            .addPathSegments("v4/login")
+            .build()
         val req = Request.Builder()
-            .url("https://api4.thetvdb.com/v4/login")
+            .url(loginUrl)
             .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .header("Accept", "application/json")
             .build()
         val respJson = runCatching {
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()) as? JsonObject
             }
         }.getOrNull() ?: return null
-        val token = respJson["data"]?.jsonObject?.get("token")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+        val token = (respJson["data"] as? JsonObject)?.get("token")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
         if (token != null) {
             cachedTvdbToken = token
         }
@@ -996,7 +1065,10 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         val token = getTvdbToken() ?: return emptyMap()
         val resolvedSeriesId = tvdbId ?: searchTvdbSeriesId(token, queries) ?: return emptyMap()
 
-        val url = "https://api4.thetvdb.com/v4/series/$resolvedSeriesId/episodes/official/spa".toHttpUrl().newBuilder()
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host(TVDB_API_HOST)
+            .addPathSegments("v4/series/$resolvedSeriesId/episodes/official/spa")
             .addQueryParameter("page", "0")
             .addQueryParameter("season", seasonNumber.toString())
             .build()
@@ -1010,17 +1082,17 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                 if (resp.code == 401) {
                     cachedTvdbToken = null
                 }
-                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()) as? JsonObject
             }
         }.getOrNull() ?: return emptyMap()
 
-        val episodesArray = respJson["data"]?.jsonObject?.get("episodes")?.jsonArray
-            ?: respJson["data"]?.jsonArray
+        val episodesArray = ((respJson["data"] as? JsonObject)?.get("episodes") as? JsonArray)
+            ?: (respJson["data"] as? JsonArray)
             ?: return emptyMap()
 
         val result = mutableMapOf<Int, TvdbEpisodeInfo>()
         for (el in episodesArray) {
-            val obj = el.jsonObject
+            val obj = el as? JsonObject ?: continue
             val sNum = obj["seasonNumber"]?.jsonPrimitive?.intOrNull ?: seasonNumber
             if (sNum != seasonNumber) continue
             val epNum = obj["number"]?.jsonPrimitive?.intOrNull ?: continue
@@ -1039,7 +1111,10 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         for (raw in queries) {
             val q = raw.trim()
             if (q.isEmpty() || !seen.add(q)) continue
-            val url = "https://api4.thetvdb.com/v4/search".toHttpUrl().newBuilder()
+            val url = HttpUrl.Builder()
+                .scheme("https")
+                .host(TVDB_API_HOST)
+                .addPathSegments("v4/search")
                 .addQueryParameter("query", q)
                 .addQueryParameter("type", "series")
                 .addQueryParameter("limit", "5")
@@ -1051,11 +1126,11 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                 .build()
             val respJson = runCatching {
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()) as? JsonObject
                 }
             }.getOrNull() ?: continue
 
-            val firstHit = respJson["data"]?.jsonArray?.firstOrNull()?.jsonObject ?: continue
+            val firstHit = (respJson["data"] as? JsonArray)?.firstOrNull() as? JsonObject ?: continue
             val tvdbId = firstHit["tvdb_id"]?.jsonPrimitive?.content?.toIntOrNull()
                 ?: firstHit["id"]?.jsonPrimitive?.content?.substringAfterLast("-")?.toIntOrNull()
             if (tvdbId != null) return tvdbId
@@ -1223,42 +1298,42 @@ query (${'$'}search: String) {
             }.toString()
 
             val req = Request.Builder()
-                .url("https://graphql.anilist.co")
+                .url("https://$ANILIST_HOST")
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .header("Accept", "application/json")
                 .build()
 
             val respJson = runCatching {
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()) as? JsonObject
                 }
             }.getOrNull() ?: continue
 
-            val media = respJson["data"]?.jsonObject?.get("Media")?.jsonObject ?: continue
-            val titleObj = media["title"]?.jsonObject
+            val media = (respJson["data"] as? JsonObject)?.get("Media") as? JsonObject ?: continue
+            val titleObj = media["title"] as? JsonObject
             val romaji = titleObj?.get("romaji")?.jsonPrimitive?.content
             val native = titleObj?.get("native")?.jsonPrimitive?.content
-            val studio = media["studios"]?.jsonObject?.get("nodes")?.jsonArray
-                ?.firstOrNull()?.jsonObject?.get("name")?.jsonPrimitive?.content
+            val studio = ((media["studios"] as? JsonObject)?.get("nodes") as? JsonArray)
+                ?.firstOrNull()?.let { (it as? JsonObject)?.get("name")?.jsonPrimitive?.content }
 
-            val sequel = media["relations"]?.jsonObject?.get("edges")?.jsonArray
+            val sequel = ((media["relations"] as? JsonObject)?.get("edges") as? JsonArray)
                 ?.firstOrNull { edgeEl ->
-                    val e = edgeEl.jsonObject
+                    val e = edgeEl as? JsonObject ?: return@firstOrNull false
                     val rel = e["relationType"]?.jsonPrimitive?.content
-                    val node = e["node"]?.jsonObject
+                    val node = e["node"] as? JsonObject
                     val type = node?.get("type")?.jsonPrimitive?.content
                     val format = node?.get("format")?.jsonPrimitive?.content
                     rel == "SEQUEL" && type == "ANIME" && (format == "TV" || format == "ONA")
-                }?.jsonObject?.get("node")?.jsonObject?.get("title")?.jsonObject?.get("romaji")?.jsonPrimitive?.content
-            val author = media["staff"]?.jsonObject?.get("edges")?.jsonArray
+                }?.let { (((it as? JsonObject)?.get("node") as? JsonObject)?.get("title") as? JsonObject)?.get("romaji")?.jsonPrimitive?.content }
+            val author = ((media["staff"] as? JsonObject)?.get("edges") as? JsonArray)
                 ?.mapNotNull { edgeEl ->
-                    val edge = edgeEl.jsonObject
+                    val edge = edgeEl as? JsonObject ?: return@mapNotNull null
                     val role = edge["role"]?.jsonPrimitive?.content.orEmpty()
                     if (
                         role.contains("Original Creator", ignoreCase = true) ||
                         role.contains("Original Story", ignoreCase = true)
                     ) {
-                        edge["node"]?.jsonObject?.get("name")?.jsonObject?.get("full")?.jsonPrimitive?.content
+                        ((edge["node"] as? JsonObject)?.get("name") as? JsonObject)?.get("full")?.jsonPrimitive?.content
                     } else {
                         null
                     }
@@ -1294,9 +1369,9 @@ query (${'$'}search: String) {
             if (q.isEmpty() || !seen.add(q)) continue
 
             if (q.all { it.isDigit() }) {
-                val subj = executeGetJson("https://api.bgm.tv/v0/subjects/$q") ?: continue
+                val subj = executeGetJson("https://$BANGUMI_HOST/v0/subjects/$q") ?: continue
                 val id = subj["id"]?.jsonPrimitive?.intOrNull ?: continue
-                val images = subj["images"]?.jsonObject
+                val images = subj["images"] as? JsonObject
                 val img = images?.get("large")?.jsonPrimitive?.content
                     ?.takeIf { it.isNotBlank() }
                     ?: images?.get("common")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
@@ -1310,25 +1385,25 @@ query (${'$'}search: String) {
                 }.toString()
 
                 val req = Request.Builder()
-                    .url("https://api.bgm.tv/v0/search/subjects?limit=6")
+                    .url("https://$BANGUMI_HOST/v0/search/subjects?limit=6")
                     .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .header("User-Agent", "AniZen/1.0 (https://github.com/haeran22/AniZen)")
                     .build()
 
                 val root = runCatching {
                     client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                        if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()) as? JsonObject
                     }
                 }.getOrNull() ?: continue
 
-                val hit = root["data"]?.jsonArray?.firstOrNull { itemEl ->
-                    val imgs = itemEl.jsonObject["images"]?.jsonObject
+                val hit = (root["data"] as? JsonArray)?.firstOrNull { itemEl ->
+                    val imgs = (itemEl as? JsonObject)?.get("images") as? JsonObject
                     !imgs?.get("large")?.jsonPrimitive?.content.isNullOrBlank() ||
                         !imgs?.get("common")?.jsonPrimitive?.content.isNullOrBlank()
-                }?.jsonObject ?: continue
+                } as? JsonObject ?: continue
 
                 val id = hit["id"]?.jsonPrimitive?.intOrNull ?: continue
-                val imgs = hit["images"]?.jsonObject
+                val imgs = hit["images"] as? JsonObject
                 val img = imgs?.get("large")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                     ?: imgs?.get("common")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                 if (img != null) return id to img
@@ -1344,7 +1419,7 @@ query (${'$'}search: String) {
             .build()
         return runCatching {
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()) as? JsonObject
             }
         }.getOrNull()
     }
