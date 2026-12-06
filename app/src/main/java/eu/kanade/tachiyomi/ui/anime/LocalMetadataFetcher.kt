@@ -1418,7 +1418,7 @@ query (${'$'}search: String) {
                     .header("User-Agent", "AniZen/1.0 (https://github.com/haeran22/AniZen)")
                     .build()
 
-                val root: JsonObject = runCatching {
+                               val root: JsonObject? = runCatching<JsonObject?> {
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) null
                         else json.parseToJsonElement(resp.body.string()) as? JsonObject
