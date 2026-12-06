@@ -1378,7 +1378,7 @@ query (${'$'}search: String) {
         return fetchAniListMedia(listOf("$r $seasonNumber", "$r Season $seasonNumber", "$n $seasonNumber", seasonName)) ?: base
     }
 
-    private fun searchBangumiCover(queries: List<String>): Pair<Int, String>? {
+       private fun searchBangumiCover(queries: List<String>): Pair<Int, String>? {
         val seen = mutableSetOf<String>()
         for (raw in queries) {
             val q = raw.trim()
@@ -1415,8 +1415,9 @@ query (${'$'}search: String) {
                 val req = Request.Builder()
                     .url(searchUrl)
                     .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    .header("User-Agent", "AniZen/1.0 (https://github.com/haeran22/AniZen)")
+                    .header("User-Agent", "AniZen/1.0 (https://github.com)")
                     .build()
+
                 val root: JsonObject = try {
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) {
