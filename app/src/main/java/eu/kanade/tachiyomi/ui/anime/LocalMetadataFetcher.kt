@@ -170,7 +170,7 @@ object LocalMetadataFetcher {
         val data = executeGetJson(baseUrl.toString()) ?: return@withContext null
 
         val tvdbId = data["external_ids"]?.jsonObject?.get("tvdb_id")?.jsonPrimitive?.intOrNull
-        val isTmdbMovie = mediaType == "movie"
+                val isTmdbMovie = mediaType == "movie"
         val esTitle = data[if (isTmdbMovie) "title" else "name"]?.jsonPrimitive?.content.orEmpty()
         val origTitle = data[if (isTmdbMovie) "original_title" else "original_name"]?.jsonPrimitive?.content.orEmpty()
         val genres = data["genres"]?.jsonArray?.mapNotNull {
@@ -295,16 +295,20 @@ object LocalMetadataFetcher {
                 null
             }
 
-
             val tvdbOverviewEs = tvdbListMeta?.overviewEs?.takeIf { it.isNotBlank() }
-                ?: fetchTvdbMovieOverviewSpanish(
-                    tvdbId = tvdbId,
-                    queries = listOf(esTitle, origTitle, baseRomaji),
-                )
+                ?: if (!isCollection) {
+                    fetchTvdbMovieOverviewSpanish(
+                        tvdbId = tvdbId,
+                        queries = listOf(esTitle, origTitle, baseRomaji),
+                    )
+                } else {
+                    null
+                }
 
-                       val finalMovieDescription = tvdbOverviewEs?.takeIf { it.isNotBlank() } ?: overview
+            val finalMovieDescription = tvdbOverviewEs?.takeIf { it.isNotBlank() } ?: overview
             val tvdbListCover = tvdbListMeta?.coverUrl?.takeIf { it.isNotBlank() }
-                       val tvdbPosters = if (!isCollection) {
+
+            val tvdbPosters = if (!isCollection) {
                 fetchTvdbPosterCandidates(
                     entityType = "movies",
                     tvdbId = tvdbId,
@@ -316,6 +320,7 @@ object LocalMetadataFetcher {
                     .filter { it.isNotBlank() }
                     .map { url -> CoverCandidate(url = url, source = "TVDB", lang = "en") }
             }
+
 
 
             val tvdbCover = tvdbListCover
