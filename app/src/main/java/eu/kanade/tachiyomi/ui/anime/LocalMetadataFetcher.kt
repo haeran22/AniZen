@@ -1378,7 +1378,7 @@ query (${'$'}search: String) {
         return fetchAniListMedia(listOf("$r $seasonNumber", "$r Season $seasonNumber", "$n $seasonNumber", seasonName)) ?: base
     }
 
-       private fun searchBangumiCover(queries: List<String>): Pair<Int, String>? {
+          private fun searchBangumiCover(queries: List<String>): Pair<Int, String>? {
         val seen = mutableSetOf<String>()
         for (raw in queries) {
             val q = raw.trim()
@@ -1445,6 +1445,8 @@ query (${'$'}search: String) {
         }
         return null
     }
+}
+
 
     private fun executeGetJson(url: String): JsonObject? {
         val req = Request.Builder()
