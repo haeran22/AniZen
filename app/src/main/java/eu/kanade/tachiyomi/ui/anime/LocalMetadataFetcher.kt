@@ -590,7 +590,7 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         return result.toList()
     }
 
-       private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMetadata? {
+          private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMetadata? {
         val token = getTvdbToken() ?: return null
         val expandedQueries: List<String> = buildTvdbFranchiseQueries(queries)
         val foundCovers = mutableListOf<String>()
@@ -614,11 +614,14 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
             val respJson = runCatching {
                 client.newCall(req).execute().use { resp ->
                     if (resp.code == 401) cachedTvdbToken = null
-                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                    if (!resp.isSuccessful) null
+                    else json.parseToJsonElement(resp.body.string()) as? kotlinx.serialization.json.JsonObject
                 }
             }.getOrNull() ?: continue
 
-            val hits = respJson["data"]?.jsonArray?.mapNotNull { runCatching { it.jsonObject }.getOrNull() } ?: continue
+            val hits = (respJson["data"] as? kotlinx.serialization.json.JsonArray)
+                ?.mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+                ?: continue
             if (hits.isEmpty()) continue
 
             val sortedHits = hits.sortedWith(
@@ -633,7 +636,7 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
             val listId = primaryHit["tvdb_id"]?.jsonPrimitive?.content?.toIntOrNull()
                 ?: primaryHit["id"]?.jsonPrimitive?.content?.substringAfterLast("-")?.toIntOrNull()
 
-            // 1. Consultar siempre /v4/lists/{listId}/extended para obtener la portada principal y la pestaña Posters de la lista
+            // 1. Consultar /v4/lists/{listId}/extended para portada principal y pósters de la lista
             if (listId != null) {
                 val extUrl = okhttp3.HttpUrl.Builder()
                     .scheme("https")
@@ -645,20 +648,20 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                     .header("Authorization", "Bearer $token")
                     .header("Accept", "application/json")
                     .build()
-                val extData = runCatching {
+                val extJson = runCatching {
                     client.newCall(extReq).execute().use { resp ->
                         if (!resp.isSuccessful) null
-                        else json.parseToJsonElement(resp.body.string()).jsonObject["data"]?.jsonObject
+                        else json.parseToJsonElement(resp.body.string()) as? kotlinx.serialization.json.JsonObject
                     }
                 }.getOrNull()
+                val extData = extJson?.get("data") as? kotlinx.serialization.json.JsonObject
 
-                // Portada principal de la lista (ej. Harry Potter Collection)
                 normalizeTvdbImageUrl(extData?.get("image")?.jsonPrimitive?.content)?.let {
                     if (it !in foundCovers) foundCovers.add(it)
                 }
-                // Pósters adicionales de la pestaña "Posters" de la lista
-                extData?.get("artworks")?.jsonArray?.forEach { art ->
-                    normalizeTvdbImageUrl(runCatching { art.jsonObject["image"]?.jsonPrimitive?.content }.getOrNull())?.let {
+                (extData?.get("artworks") as? kotlinx.serialization.json.JsonArray)?.forEach { art ->
+                    val artObj = art as? kotlinx.serialization.json.JsonObject
+                    normalizeTvdbImageUrl(artObj?.get("image")?.jsonPrimitive?.content)?.let {
                         if (it !in foundCovers) foundCovers.add(it)
                     }
                 }
@@ -676,15 +679,16 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                     .build()
                 val transJson = runCatching {
                     client.newCall(transReq).execute().use { resp ->
-                        if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                        if (!resp.isSuccessful) null
+                        else json.parseToJsonElement(resp.body.string()) as? kotlinx.serialization.json.JsonObject
                     }
                 }.getOrNull()
-                overviewEs = transJson?.get("data")?.jsonObject
-                    ?.get("overview")?.jsonPrimitive?.content
+                val transData = transJson?.get("data") as? kotlinx.serialization.json.JsonObject
+                overviewEs = transData?.get("overview")?.jsonPrimitive?.content
                     ?.takeIf { it.isNotBlank() && it != "null" }
             }
 
-            // 2. Respaldo con image_url del hit principal si /extended no trajo imagen
+            // 2. Respaldo con image_url de los hits si /extended no devolvió imagen
             if (foundCovers.isEmpty()) {
                 for (hit in sortedHits) {
                     val hitCover = normalizeTvdbImageUrl(hit["image_url"]?.jsonPrimitive?.content)
@@ -697,7 +701,7 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
 
             if (overviewEs == null) {
                 for (hit in sortedHits) {
-                    val overviewsObj = hit["overviews"]?.jsonObject
+                    val overviewsObj = hit["overviews"] as? kotlinx.serialization.json.JsonObject
                     val candidateOverview = overviewsObj?.get("spa")?.jsonPrimitive?.content
                         ?.takeIf { it.isNotBlank() && it != "null" }
                         ?: hit["overview"]?.jsonPrimitive?.content
