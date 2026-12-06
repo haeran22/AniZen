@@ -1417,8 +1417,7 @@ query (${'$'}search: String) {
                     .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .header("User-Agent", "AniZen/1.0 (https://github.com/haeran22/AniZen)")
                     .build()
-
-                              val root: JsonObject? = runCatching<JsonObject?> {
+                val root: JsonObject = try {
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) {
                             null
@@ -1426,8 +1425,9 @@ query (${'$'}search: String) {
                             json.parseToJsonElement(resp.body.string()) as? JsonObject
                         }
                     }
-                }.getOrNull() ?: continue
-
+                } catch (_: Throwable) {
+                    null
+                } ?: continue
 
                 val hit = (root["data"] as? JsonArray)?.firstOrNull { itemEl ->
                     val imgs = (itemEl as? JsonObject)?.get("images") as? JsonObject
