@@ -595,7 +595,49 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         return result.toList()
     }
 
-          private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMetadata? {
+              private fun fetchTvdbListWebPosters(listSlug: String): List<String> {
+        val cleanSlug = listSlug.trim().removePrefix("/").removePrefix("lists/")
+        if (cleanSlug.isEmpty()) return emptyList()
+
+        val webUrl = okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host("www." + "thetvdb.com")
+            .addPathSegments("lists/$cleanSlug")
+            .build()
+        val req = Request.Builder()
+            .url(webUrl)
+            .header("User-Agent", "Mozilla/5.0")
+            .build()
+
+        val html = runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) null else resp.body.string()
+            }
+        }.getOrNull() ?: return emptyList()
+
+        val found = LinkedHashSet<String>()
+        // 1. Extraer enlaces <a ... rel="artwork_posters" ... href="..."> o href antes de rel
+        val anchorRegex = Regex("""<a\b[^>]*\brel=["']artwork_posters["'][^>]*>""", RegexOption.IGNORE_CASE)
+        val hrefRegex = Regex("""\bhref=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+        for (match in anchorRegex.findAll(html)) {
+            val tag = match.value
+            val rawHref = hrefRegex.find(tag)?.groupValues?.getOrNull(1)
+            normalizeTvdbImageUrl(rawHref)?.let { found.add(it) }
+        }
+
+        // 2. Respaldo por si alguna URL quedó directa en /banners/v4/list/
+        if (found.isEmpty()) {
+            val directRegex = Regex("""https?://artworks\.thetvdb\.com/banners/v4/list/[^"'\s<>]+\.(?:jpg|jpeg|png|webp)""", RegexOption.IGNORE_CASE)
+            for (m in directRegex.findAll(html)) {
+                found.add(m.value)
+            }
+        }
+
+        return found.toList()
+    }
+
+    private fun fetchTvdbCollectionListMetadata(queries: List<String>): TvdbListMetadata? {
         val token = getTvdbToken() ?: return null
         val expandedQueries: List<String> = buildTvdbFranchiseQueries(queries)
         val foundCovers = mutableListOf<String>()
@@ -641,7 +683,9 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
             val listId = primaryHit["tvdb_id"]?.jsonPrimitive?.content?.toIntOrNull()
                 ?: primaryHit["id"]?.jsonPrimitive?.content?.substringAfterLast("-")?.toIntOrNull()
 
-            // 1. Consultar /v4/lists/{listId}/extended para portada principal y pósters de la lista
+            var listSlug: String? = primaryHit["slug"]?.jsonPrimitive?.content
+                ?.takeIf { it.isNotBlank() && it != "null" }
+
             if (listId != null) {
                 val extUrl = okhttp3.HttpUrl.Builder()
                     .scheme("https")
@@ -661,17 +705,24 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                 }.getOrNull()
                 val extData = extJson?.get("data") as? kotlinx.serialization.json.JsonObject
 
+                if (listSlug == null) {
+                    listSlug = extData?.get("url")?.jsonPrimitive?.content
+                        ?.takeIf { it.isNotBlank() && it != "null" }
+                }
+
+                // 1. Portada principal desde /extended
                 normalizeTvdbImageUrl(extData?.get("image")?.jsonPrimitive?.content)?.let {
                     if (it !in foundCovers) foundCovers.add(it)
                 }
-                (extData?.get("artworks") as? kotlinx.serialization.json.JsonArray)?.forEach { art ->
-                    val artObj = art as? kotlinx.serialization.json.JsonObject
-                    normalizeTvdbImageUrl(artObj?.get("image")?.jsonPrimitive?.content)?.let {
-                        if (it !in foundCovers) foundCovers.add(it)
+
+                // 2. Todos los pósters adicionales de la pestaña Posters (rel="artwork_posters")
+                if (listSlug != null) {
+                    for (webPoster in fetchTvdbListWebPosters(listSlug)) {
+                        if (webPoster !in foundCovers) foundCovers.add(webPoster)
                     }
                 }
 
-                // Sinopsis en español de la lista
+                // 3. Sinopsis en español de la lista
                 val transUrl = okhttp3.HttpUrl.Builder()
                     .scheme("https")
                     .host(tvdbHost)
@@ -693,7 +744,6 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
                     ?.takeIf { it.isNotBlank() && it != "null" }
             }
 
-            // 2. Respaldo con image_url de los hits si /extended no devolvió imagen
             if (foundCovers.isEmpty()) {
                 for (hit in sortedHits) {
                     val hitCover = normalizeTvdbImageUrl(hit["image_url"]?.jsonPrimitive?.content)
