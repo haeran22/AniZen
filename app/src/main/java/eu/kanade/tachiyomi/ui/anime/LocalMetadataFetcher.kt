@@ -39,7 +39,7 @@ object LocalMetadataFetcher {
     const val DEFAULT_TMDB_API_KEY = "1bde811060837749f3097f353c9b3a85"
     private const val TVDB_PUBLIC_KEY = "5476e702-85aa-45fd-a8da-e74df3840baf"
     private var cachedTvdbToken: String? = null
-    private val COLLECTION_WORD_REGEX = Regex("""(?i)\b(collection|colecci[oó]n)\b""")
+    private val COLLECTION_WORD_REGEX = Regex("""(?i)\b(collection|colecci[oó]n|trilogy|trilog[ií]a|saga|franchise|franquicia|anthology|antolog[ií]a)\b""")
 
     data class TmdbSearchItem(
         val id: Int,
@@ -161,9 +161,9 @@ object LocalMetadataFetcher {
         val isMovie = mediaType == "movie" || mediaType == "collection"
 
         val baseUrl = "https://api.themoviedb.org/3/$mediaType/$tmdbId".toHttpUrl().newBuilder()
-            .addQueryParameter("api_key", cleanKey)
+           .addQueryParameter("api_key", cleanKey)
             .addQueryParameter("language", language)
-            .addQueryParameter("append_to_response", "external_ids,images")
+            .addQueryParameter("append_to_response", "external_ids,images,credits")
             .addQueryParameter("include_image_language", "en,es,ja,null")
             .build()
 
@@ -187,6 +187,23 @@ object LocalMetadataFetcher {
         val tmdbCreators = data["created_by"]?.jsonArray?.mapNotNull {
             it.jsonObject["name"]?.jsonPrimitive?.content?.takeIf { n -> n.isNotBlank() }
         }?.joinToString(", ").orEmpty()
+
+        val tmdbDirectors = data["credits"]?.jsonObject?.get("crew")?.jsonArray
+            ?.mapNotNull { el ->
+                val obj = el.jsonObject
+                val job = obj["job"]?.jsonPrimitive?.content
+                if (job == "Director") {
+                    obj["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            }
+            ?.distinct()
+            ?.joinToString(", ")
+            .orEmpty()
+
+        val tmdbAuthorFallback = tmdbDirectors.ifBlank { tmdbCreators }
+
         if (overview.isBlank() && language != "es-ES") {
             val fbUrl = "https://api.themoviedb.org/3/$mediaType/$tmdbId".toHttpUrl().newBuilder()
                 .addQueryParameter("api_key", cleanKey)
@@ -194,6 +211,7 @@ object LocalMetadataFetcher {
                 .build()
             overview = executeGetJson(fbUrl.toString())?.get("overview")?.jsonPrimitive?.content.orEmpty()
         }
+
 
         val tmdbStudios = if (isMovie) {
             data["production_companies"]?.jsonArray?.mapNotNull {
@@ -282,12 +300,16 @@ object LocalMetadataFetcher {
                 COLLECTION_WORD_REGEX.containsMatchIn(esTitle) ||
                 COLLECTION_WORD_REGEX.containsMatchIn(origTitle)
 
-            val enCollectionTitle = if (mediaType == "collection") {
-                val enColUrl = "$tmdbApiBase/collection/$tmdbId".toHttpUrl().newBuilder()
-                    .addQueryParameter("api_key", cleanKey)
-                    .addQueryParameter("language", "en-US")
+                val enCollectionTitle = if (isCollection) {
+                val enColUrl = baseUrl.newBuilder()
+                    .setQueryParameter("language", "en-US")
+                    .removeAllQueryParameters("append_to_response")
+                    .removeAllQueryParameters("include_image_language")
                     .build()
-                executeGetJson(enColUrl.toString())?.get("name")?.jsonPrimitive?.content.orEmpty()
+                val enJson = executeGetJson(enColUrl.toString())
+                (enJson?.get("name") ?: enJson?.get("title"))?.jsonPrimitive?.content
+                    ?.takeIf { it.isNotBlank() && it != "null" }
+                    .orEmpty()
             } else {
                 ""
             }
@@ -387,7 +409,7 @@ object LocalMetadataFetcher {
                 titleRomaji = baseRomaji,
                 titleEs = esTitle,
                 titleNative = baseNative,
-                author = baseAniAuthor.ifBlank { tmdbCreators },
+                author = baseAniAuthor.ifBlank { tmdbAuthorFallback },
                 studio = baseAniStudio.ifBlank { tmdbStudios },
                 description = finalMovieDescription,
                 genres = genres,
@@ -474,7 +496,7 @@ object LocalMetadataFetcher {
             esTitle
         }
         val seasonStudio = seasonAni?.studio?.takeIf { it.isNotBlank() } ?: baseAniStudio.ifBlank { tmdbStudios }
-        val seasonAuthor = seasonAni?.author?.takeIf { it.isNotBlank() } ?: baseAniAuthor.ifBlank { tmdbCreators }
+        val seasonAuthor = seasonAni?.author?.takeIf { it.isNotBlank() } ?: baseAniAuthor.ifBlank { tmdbAuthorFallback }
 
         val maxSeason = validSeasons.filter { it.seasonNumber > 0 }.maxOfOrNull { it.seasonNumber } ?: targetSeason
         val seasonStatus = if (targetSeason in 1 until maxSeason) SAnime.COMPLETED else baseStatus
