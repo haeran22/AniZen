@@ -6,11 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import com.hippo.unifile.UniFile
-import eu.kanade.tachiyomi.network.NetworkHelper
-import eu.kanade.tachiyomi.source.model.SAnime
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -24,8 +19,6 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import tachiyomi.core.metadata.tachiyomi.EpisodeDetails
 import tachiyomi.domain.anime.model.Anime
@@ -1378,21 +1371,16 @@ query (${'$'}search: String) {
         return fetchAniListMedia(listOf("$r $seasonNumber", "$r Season $seasonNumber", "$n $seasonNumber", seasonName)) ?: base
     }
 
-          private fun searchBangumiCover(queries: List<String>): Pair<Int, String>? {
+       private fun searchBangumiCover(queries: List<String>): Pair<Int, String>? {
         val seen = mutableSetOf<String>()
         for (raw in queries) {
             val q = raw.trim()
             if (q.isEmpty() || !seen.add(q)) continue
 
             if (q.all { it.isDigit() }) {
-                val subjUrl = HttpUrl.Builder()
-                    .scheme("https")
-                    .host(BGM_HOST)
-                    .addPathSegments("v0/subjects/$q")
-                    .build()
-                val subj = executeGetJson(subjUrl.toString()) ?: continue
+                val subj = executeGetJson("https://api.bgm.tv/v0/subjects/$q") ?: continue
                 val id = subj["id"]?.jsonPrimitive?.intOrNull ?: continue
-                val images = subj["images"] as? JsonObject
+                val images = subj["images"]?.jsonObject
                 val img = images?.get("large")?.jsonPrimitive?.content
                     ?.takeIf { it.isNotBlank() }
                     ?: images?.get("common")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
@@ -1405,39 +1393,26 @@ query (${'$'}search: String) {
                     }
                 }.toString()
 
-                val searchUrl = HttpUrl.Builder()
-                    .scheme("https")
-                    .host(BGM_HOST)
-                    .addPathSegments("v0/search/subjects")
-                    .addQueryParameter("limit", "6")
-                    .build()
-
                 val req = Request.Builder()
-                    .url(searchUrl)
+                    .url("https://api.bgm.tv/v0/search/subjects?limit=6")
                     .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    .header("User-Agent", "AniZen/1.0 (https://github.com)")
+                    .header("User-Agent", "AniZen/1.0 (https://github.com/haeran22/AniZen)")
                     .build()
 
-                val root: JsonObject = try {
+                val root = runCatching {
                     client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) {
-                            null
-                        } else {
-                            json.parseToJsonElement(resp.body.string()) as? JsonObject
-                        }
+                        if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
                     }
-                } catch (_: Throwable) {
-                    null
-                } ?: continue
+                }.getOrNull() ?: continue
 
-                val hit = (root["data"] as? JsonArray)?.firstOrNull { itemEl ->
-                    val imgs = (itemEl as? JsonObject)?.get("images") as? JsonObject
+                val hit = root["data"]?.jsonArray?.firstOrNull { itemEl ->
+                    val imgs = itemEl.jsonObject["images"]?.jsonObject
                     !imgs?.get("large")?.jsonPrimitive?.content.isNullOrBlank() ||
                         !imgs?.get("common")?.jsonPrimitive?.content.isNullOrBlank()
-                } as? JsonObject ?: continue
+                }?.jsonObject ?: continue
 
                 val id = hit["id"]?.jsonPrimitive?.intOrNull ?: continue
-                val imgs = hit["images"] as? JsonObject
+                val imgs = hit["images"]?.jsonObject
                 val img = imgs?.get("large")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                     ?: imgs?.get("common")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                 if (img != null) return id to img
@@ -1445,8 +1420,6 @@ query (${'$'}search: String) {
         }
         return null
     }
-}
-
 
     private fun executeGetJson(url: String): JsonObject? {
         val req = Request.Builder()
