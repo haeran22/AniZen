@@ -1003,6 +1003,40 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
         }
         return null
     }
+    private fun isGenericEpisodeTitle(title: String?): Boolean {
+        if (title.isNullOrBlank()) return true
+        val trimmed = title.trim()
+        return Regex("""(?i)^(episodio|episode|cap[ií]tulo|ep\.?)\s*\d+$""").matches(trimmed) ||
+            trimmed.equals("TBA", ignoreCase = true) ||
+            trimmed.equals("To Be Announced", ignoreCase = true)
+    }
+
+    private fun getTvdbToken(): String? {
+        cachedTvdbToken?.let { return it }
+        val payload = buildJsonObject {
+            put("apikey", TVDB_PUBLIC_KEY)
+        }.toString()
+        val loginUrl = okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host("api4." + "thetvdb.com")
+            .addPathSegments("v4/login")
+            .build()
+        val req = Request.Builder()
+            .url(loginUrl)
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("Accept", "application/json")
+            .build()
+        val respJson = runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+            }
+        }.getOrNull() ?: return null
+        val token = respJson["data"]?.jsonObject?.get("token")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+        if (token != null) {
+            cachedTvdbToken = token
+        }
+        return token
+    }
 
 
     private fun fetchTvdbEpisodesSpanish(
