@@ -145,8 +145,9 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         )
 
         // Startup Optimization: Initialize non-critical components on background thread
-        ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
-            // KMK -->
+ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
+            clearAllAppCachesOnStartup()           
+           // KMK -->
             // Warm the cover color/ratio cache so the first library scroll is already
             // smooth instead of extracting + measuring on the fly.
             CoverColorObserver.load() // KMK
@@ -437,6 +438,18 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         )
 
         xLogD("Application booting...")
+    }
+    private fun clearAllAppCachesOnStartup() {
+        runCatching {
+            val dirs = listOfNotNull(cacheDir, externalCacheDir)
+            for (dir in dirs) {
+                dir.listFiles()?.forEach { child ->
+                    // Conservar la carpeta de logs activa recién inicializada por XLog
+                    if (child.name == "logs") return@forEach
+                    child.deleteRecursively()
+                }
+            }
+        }
     }
 
     private inner class DisableIncognitoReceiver : BroadcastReceiver() {
