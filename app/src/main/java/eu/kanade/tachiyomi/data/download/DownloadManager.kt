@@ -394,16 +394,18 @@ class DownloadManager(
                 }
             }
 
-            episodeDirs.forEach { target ->
-                if (target.isFile && animeDir != null) {
-                    val baseName = target.nameWithoutExtension.orEmpty()
-                    if (baseName.isNotEmpty()) {
-                        provider.findEpisodeSubtitleFiles(animeDir!!, baseName).forEach { sub ->
-                            sub.delete()
+             if (!source.isLocal()) {
+                episodeDirs.forEach { target ->
+                    if (target.isFile && animeDir != null) {
+                        val baseName = target.nameWithoutExtension.orEmpty()
+                        if (baseName.isNotEmpty()) {
+                            provider.findEpisodeSubtitleFiles(animeDir!!, baseName).forEach { sub ->
+                                sub.delete()
+                            }
                         }
                     }
+                    target.delete()
                 }
-                target.delete()
             }
             cache.removeEpisodes(filteredEpisodes, anime)
 
