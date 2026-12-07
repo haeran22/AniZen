@@ -138,7 +138,6 @@ object LocalMetadataFetcher {
 
         val root = executeGetJson(url.toString()) ?: return@withContext emptyList()
         val results = root["results"]?.jsonArray ?: return@withContext emptyList()
-
         val fallbackPosters: Map<Int, String> = if (language == "es-MX" && results.any {
                 it.jsonObject["poster_path"]?.jsonPrimitive?.content.let { p -> p.isNullOrBlank() || p == "null" }
             }
@@ -154,6 +153,7 @@ object LocalMetadataFetcher {
         } else {
             emptyMap()
         }
+
 
         results.take(15).mapNotNull { el ->
             val obj = el.jsonObject
@@ -1434,12 +1434,13 @@ query (${'$'}search: String) {
         return null
     }
 
-      private fun executeGetJson(url: String): JsonObject? {
+    private fun executeGetJson(url: String): JsonObject? {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "AniZen/1.0 (https://github.com)")
             .header("Accept", "application/json")
             .build()
+
         val directResult = runCatching {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
