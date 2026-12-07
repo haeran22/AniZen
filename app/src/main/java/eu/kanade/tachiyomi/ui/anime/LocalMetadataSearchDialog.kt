@@ -68,7 +68,16 @@ private fun clearMetadataSearchTempCache(context: android.content.Context) {
         }
     }
 }
-
+@Composable
+private fun rememberNoDiskCacheImageRequest(url: String?): coil3.request.ImageRequest {
+    val context = LocalContext.current
+    return remember(url) {
+        coil3.request.ImageRequest.Builder(context)
+            .data(url)
+            .diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+            .build()
+    }
+}
 @Composable
 fun LocalMetadataSearchDialog(
     anime: Anime,
@@ -418,7 +427,7 @@ fun LocalMetadataSearchDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         AsyncImage(
-                            model = activeCoverUrl,
+                            model = rememberNoDiskCacheImageRequest(activeCoverUrl),
                             contentDescription = chosenTitle,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
