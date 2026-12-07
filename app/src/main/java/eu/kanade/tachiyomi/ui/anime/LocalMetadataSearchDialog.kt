@@ -952,7 +952,7 @@ fun LocalMetadataSearchDialog(
                 }
             }
         },
-              dismissButton = {
+        dismissButton = {
             TextButton(
                 onClick = {
                     clearMetadataSearchTempCache(context)
@@ -963,3 +963,5 @@ fun LocalMetadataSearchDialog(
                 Text("Cancelar")
             }
         },
+    )
+}
