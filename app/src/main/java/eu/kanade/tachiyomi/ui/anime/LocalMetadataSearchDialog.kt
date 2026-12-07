@@ -583,9 +583,10 @@ fun LocalMetadataSearchDialog(
                                         .width(66.dp)
                                         .clickable { selectedCoverUrl = cand.url },
                                 ) {
-                                    AsyncImage(
-                                        model = cand.url,
+                                                                      AsyncImage(
+                                        model = rememberNoDiskCacheImageRequest(cand.url),
                                         contentDescription = "${cand.source} ${cand.lang}",
+
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .width(64.dp)
@@ -860,8 +861,8 @@ fun LocalMetadataSearchDialog(
                                         .clickable { loadDetailsFor(item, detectedSeason) },
                                 ) {
                                     Column {
-                                        AsyncImage(
-                                            model = item.posterUrl,
+                                                                                AsyncImage(
+                                            model = rememberNoDiskCacheImageRequest(item.posterUrl),
                                             contentDescription = item.title,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
