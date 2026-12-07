@@ -990,7 +990,61 @@ private fun normalizeTvdbImageUrl(raw: String?): String? {
             ?.takeIf { it.isNotBlank() && it != "null" }
     }
 
-private fun searchTvdbMovieId
+    private fun searchTvdbMovieId(token: String, queries: List<String>, year: String? = null): Int? {
+        val seen = mutableSetOf<String>()
+        for (raw in queries) {
+            val q = cleanCollectionQuery(raw)
+            if (q.isEmpty() || !seen.add(q.lowercase())) continue
+            val urlBuilder = okhttp3.HttpUrl.Builder()
+                .scheme("https")
+                .host("api4." + "thetvdb.com")
+                .addPathSegments("v4/search")
+                .addQueryParameter("query", q)
+                .addQueryParameter("type", "movie")
+                .addQueryParameter("limit", "10")
+            if (!year.isNullOrBlank()) {
+                urlBuilder.addQueryParameter("year", year)
+            }
+            val req = Request.Builder()
+                .url(urlBuilder.build())
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .build()
+            val respJson = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                }
+            }.getOrNull() ?: continue
+
+            val hits = respJson["data"]?.jsonArray?.mapNotNull { it as? JsonObject }.orEmpty()
+            if (hits.isEmpty()) continue
+
+            fun matchesExactTitle(hit: JsonObject): Boolean {
+                val target = q.lowercase()
+                val mainName = hit["name"]?.jsonPrimitive?.content?.trim()?.lowercase()
+                if (mainName == target) return true
+                val translations = hit["translations"] as? JsonObject
+                return translations?.values?.any {
+                    it.jsonPrimitive.content.trim().lowercase() == target
+                } == true
+            }
+
+            val bestHit = (if (!year.isNullOrBlank()) {
+                hits.firstOrNull { it["year"]?.jsonPrimitive?.content == year && matchesExactTitle(it) }
+                    ?: hits.firstOrNull { it["year"]?.jsonPrimitive?.content == year }
+            } else {
+                null
+            }) ?: hits.firstOrNull { matchesExactTitle(it) }
+                ?: hits.firstOrNull()
+                ?: continue
+
+            val movieId = bestHit["tvdb_id"]?.jsonPrimitive?.content?.toIntOrNull()
+                ?: bestHit["id"]?.jsonPrimitive?.content?.substringAfterLast("-")?.toIntOrNull()
+            if (movieId != null) return movieId
+        }
+        return null
+    }
+
     private fun isGenericEpisodeTitle(title: String?): Boolean {
         if (title.isNullOrBlank()) return true
         val trimmed = title.trim()
