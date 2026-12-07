@@ -1434,7 +1434,7 @@ query (${'$'}search: String) {
         return null
     }
 
-      private fun executeGetJson(url: String): JsonObject? {
+       private fun executeGetJson(url: String): JsonObject? {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "Mozilla/5.0")
@@ -1450,6 +1450,7 @@ query (${'$'}search: String) {
             }
         }.getOrNull()
     }
+
 
     private fun mapStatusToAniZen(status: String?, isMovie: Boolean): Int {
         if (isMovie) return SAnime.COMPLETED
