@@ -56,6 +56,7 @@ private val CLEAN_FOLDER_REGEX = Regex("(?i)\\[.*?\\]|\\(.*?\\)|(?:s|season|temp
 private val DETECT_SEASON_REGEX = Regex("(?i)(?:^|\\b|\\s|\\[|_)(?:s|season\\s*|temporada\\s*)(\\d+)(?:\\s|e|x|\\||-|\\.|\\b|\\]|_|$)")
 private fun clearMetadataSearchTempCache(context: android.content.Context) {
     runCatching {
+        coil3.SingletonImageLoader.get(context).memoryCache?.clear()
         listOfNotNull(context.cacheDir, context.externalCacheDir).forEach { dir ->
             dir.listFiles()?.forEach { child ->
                 if (child.name.contains("http", ignoreCase = true) ||
@@ -68,6 +69,7 @@ private fun clearMetadataSearchTempCache(context: android.content.Context) {
         }
     }
 }
+
 @Composable
 private fun rememberNoDiskCacheImageRequest(url: String?): coil3.request.ImageRequest {
     val context = LocalContext.current
