@@ -117,13 +117,18 @@ object LocalMetadataFetcher {
         }
     }
 
-    suspend fun searchTmdb(
+      suspend fun searchTmdb(
         query: String,
         mediaType: String,
         language: String,
         apiKey: String = DEFAULT_TMDB_API_KEY,
     ): List<TmdbSearchItem> = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim().ifEmpty { DEFAULT_TMDB_API_KEY }
+        val normalizedType = when (mediaType.lowercase().trim()) {
+            "movie", "pelicula", "película" -> "movie"
+            "collection", "coleccion", "colección" -> "collection"
+            else -> "tv"
+        }
         val url = "https://themoviedb.org".toHttpUrl().newBuilder()
             .addQueryParameter("api_key", cleanKey)
             .addQueryParameter("language", language)
@@ -153,7 +158,7 @@ object LocalMetadataFetcher {
         results.take(15).mapNotNull { el ->
             val obj = el.jsonObject
             val id = obj["id"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-            val isTv = mediaType == "tv"
+            val isTv = normalizedType == "tv"
             val title = obj[if (isTv) "name" else "title"]?.jsonPrimitive?.content.orEmpty()
             val orig = obj[if (isTv) "original_name" else "original_title"]?.jsonPrimitive?.content.orEmpty()
             val date = obj[if (isTv) "first_air_date" else "release_date"]?.jsonPrimitive?.content.orEmpty()
@@ -162,7 +167,7 @@ object LocalMetadataFetcher {
 
             TmdbSearchItem(
                 id = id,
-                mediaType = mediaType,
+                mediaType = normalizedType,
                 title = title,
                 originalTitle = orig,
                 year = if (date.length >= 4) date.substring(0, 4) else "—",
@@ -170,7 +175,6 @@ object LocalMetadataFetcher {
             )
         }
     }
-
 
     suspend fun fetchFullMetadata(
         tmdbId: Int,
@@ -1430,15 +1434,27 @@ query (${'$'}search: String) {
         return null
     }
 
-    private fun executeGetJson(url: String): JsonObject? {
+      private fun executeGetJson(url: String): JsonObject? {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "AniZen/1.0 (https://github.com/haeran22/AniZen)")
+            .header("User-Agent", "AniZen/1.0 (https://github.com)")
+            .header("Accept", "application/json")
             .build()
-        return runCatching {
+        val directResult = runCatching {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
             }
+        }.getOrNull()
+        if (directResult != null) return directResult
+
+        return runCatching {
+            Injekt.get<NetworkHelper>().client.newBuilder()
+                .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+                .newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
+                }
         }.getOrNull()
     }
 
