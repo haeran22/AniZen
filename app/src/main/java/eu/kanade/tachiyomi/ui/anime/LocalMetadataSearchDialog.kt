@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -138,9 +137,9 @@ fun LocalMetadataSearchDialog(
             resolvedMetadata = null
             selectedCoverUrl = null
             val baseResults = LocalMetadataFetcher.searchTmdb(q, mediaType, language)
-            val isCollectionQuery = Regex("""(?i)\b(collection|colecci[oó]n)\b""").containsMatchIn(q)
+            val isCollectionQuery = Regex("""(?i)\b(collection|colecci[oó]n|trilogy|trilog[ií]a|saga|franchise|franquicia)\b""").containsMatchIn(q)
             searchResults = if (mediaType == "movie" && isCollectionQuery) {
-                val cleanQ = Regex("""(?i)\b(collection|colecci[oó]n)\b""").replace(q, " ")
+                val cleanQ = Regex("""(?i)\b(collection|colecci[oó]n|trilogy|trilog[ií]a|saga|franchise|franquicia)\b""").replace(q, " ")
                     .replace(Regex("""\s+"""), " ")
                     .trim()
                 val colResults = LocalMetadataFetcher.searchTmdb(cleanQ.ifEmpty { q }, "collection", language)
