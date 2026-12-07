@@ -1434,28 +1434,20 @@ query (${'$'}search: String) {
         return null
     }
 
-    private fun executeGetJson(url: String): JsonObject? {
+      private fun executeGetJson(url: String): JsonObject? {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "AniZen/1.0 (https://github.com)")
+            .header("User-Agent", "Mozilla/5.0")
             .header("Accept", "application/json")
             .build()
-
-        val directResult = runCatching {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
-            }
-        }.getOrNull()
-        if (directResult != null) return directResult
-
         return runCatching {
-            Injekt.get<NetworkHelper>().client.newBuilder()
-                .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-                .newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) null else json.parseToJsonElement(resp.body.string()).jsonObject
-                }
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) json.parseToJsonElement(resp.body.string()).jsonObject else null
+            }
+        }.getOrNull() ?: runCatching {
+            Injekt.get<NetworkHelper>().client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) json.parseToJsonElement(resp.body.string()).jsonObject else null
+            }
         }.getOrNull()
     }
 
