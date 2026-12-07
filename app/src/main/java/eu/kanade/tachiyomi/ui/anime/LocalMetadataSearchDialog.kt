@@ -53,6 +53,20 @@ import tachiyomi.domain.anime.model.Anime
 
 private val CLEAN_FOLDER_REGEX = Regex("(?i)\\[.*?\\]|\\(.*?\\)|(?:s|season|temporada)\\s*\\d+")
 private val DETECT_SEASON_REGEX = Regex("(?i)(?:^|\\b|\\s|\\[|_)(?:s|season\\s*|temporada\\s*)(\\d+)(?:\\s|e|x|\\||-|\\.|\\b|\\]|_|$)")
+private fun clearMetadataSearchTempCache(context: android.content.Context) {
+    runCatching {
+        listOfNotNull(context.cacheDir, context.externalCacheDir).forEach { dir ->
+            dir.listFiles()?.forEach { child ->
+                if (child.name.contains("http", ignoreCase = true) ||
+                    child.name.contains("okhttp", ignoreCase = true) ||
+                    child.name.contains("json", ignoreCase = true)
+                ) {
+                    child.deleteRecursively()
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun LocalMetadataSearchDialog(
@@ -183,8 +197,13 @@ fun LocalMetadataSearchDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!isSaving) onDismissRequest() },
+   AlertDialog(
+        onDismissRequest = {
+            if (!isSaving) {
+                clearMetadataSearchTempCache(context)
+                onDismissRequest()
+            }
+        },
         title = {
             Text(
                 text = "Autocompletar (TMDB + TVDB + Bangumi)",
@@ -933,13 +952,14 @@ fun LocalMetadataSearchDialog(
                 }
             }
         },
-        dismissButton = {
+              dismissButton = {
             TextButton(
-                onClick = onDismissRequest,
+                onClick = {
+                    clearMetadataSearchTempCache(context)
+                    onDismissRequest()
+                },
                 enabled = !isSaving,
             ) {
                 Text("Cancelar")
             }
         },
-    )
-}
