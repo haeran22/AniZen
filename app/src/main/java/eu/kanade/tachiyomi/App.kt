@@ -439,18 +439,24 @@ ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
 
         xLogD("Application booting...")
     }
-    private fun clearAllAppCachesOnStartup() {
+      private fun clearAllAppCachesOnStartup() {
         runCatching {
+            val preservedNames = setOf(
+                "logs",
+                "image_cache",
+                "covers",
+                "cover_cache",
+            )
             val dirs = listOfNotNull(cacheDir, externalCacheDir)
             for (dir in dirs) {
                 dir.listFiles()?.forEach { child ->
-                    // Conservar la carpeta de logs activa recién inicializada por XLog
-                    if (child.name == "logs") return@forEach
+                    if (child.name in preservedNames) return@forEach
                     child.deleteRecursively()
                 }
             }
         }
     }
+
 
     private inner class DisableIncognitoReceiver : BroadcastReceiver() {
         private var registered = false
