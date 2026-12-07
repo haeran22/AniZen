@@ -129,12 +129,16 @@ object LocalMetadataFetcher {
             "collection", "coleccion", "colección" -> "collection"
             else -> "tv"
         }
-        val url = "https://themoviedb.org".toHttpUrl().newBuilder()
+               val url = okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host("api." + "themoviedb.org")
+            .addPathSegments("3/search/$normalizedType")
             .addQueryParameter("api_key", cleanKey)
             .addQueryParameter("language", language)
             .addQueryParameter("query", query.trim())
             .addQueryParameter("include_adult", "false")
             .build()
+
 
         val root = executeGetJson(url.toString()) ?: return@withContext emptyList()
         val results = root["results"]?.jsonArray ?: return@withContext emptyList()
@@ -171,7 +175,7 @@ object LocalMetadataFetcher {
                 title = title,
                 originalTitle = orig,
                 year = if (date.length >= 4) date.substring(0, 4) else "—",
-                posterUrl = posterPath?.let { "https://tmdb.org" },
+                posterUrl = posterPath?.let { "https://" + "image." + "tmdb.org/t/p/w342" + it },
             )
         }
     }
@@ -628,17 +632,13 @@ object LocalMetadataFetcher {
             .trim(' ', '-', ':', '–', '—')
     }
 
-private fun normalizeTvdbImageUrl(raw: String?): String? {
-    val clean = raw?.trim()?.takeIf { it.isNotBlank() && it != "null" } ?: return null
-    if (clean.startsWith("http")) return clean
-    val path = if (clean.startsWith("/")) clean else "/$clean"
-    return if (path.startsWith("/banners/")) {
-        "https://artworks.thetvdb.com$path"
-    } else {
-        "https://thetvdb.com"
-    }
-}
-   
+    private fun normalizeTvdbImageUrl(raw: String?): String? {
+        val clean = raw?.trim()?.takeIf { it.isNotBlank() && it != "null" } ?: return null
+        if (clean.startsWith("http")) return clean
+        val path = if (clean.startsWith("/")) clean else "/$clean"
+        val host = "https://" + "artworks." + "thetvdb.com"
+        return if (path.startsWith("/banners/")) "$host$path" else "$host/banners$path"
+   }
 
       private fun buildTvdbFranchiseQueries(rawQueries: List<String>): List<String> {
         val result = LinkedHashSet<String>()
