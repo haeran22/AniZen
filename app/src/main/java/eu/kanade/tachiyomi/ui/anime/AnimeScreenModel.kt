@@ -1471,10 +1471,10 @@ class AnimeScreenModel(
                 )
 
                 if (state.anime.isLocal()) {
-                    val childAnimes = (
-                        getSeasonsByAnimeId.await(state.anime.id) +
-                            animeRepository.getAnimeSeasonsById(state.anime.id).map { it.anime }
-                        ).distinctBy { it.id }
+                    val childAnimes = animeRepository.getAnimeSeasonsById(state.anime.id)
+                        .map { it.anime }
+                        .distinctBy { it.id }
+
 
                     childAnimes.map { child ->
                         async {
