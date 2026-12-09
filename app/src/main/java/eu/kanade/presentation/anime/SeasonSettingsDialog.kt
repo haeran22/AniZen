@@ -144,6 +144,7 @@ fun SeasonSettingsDialog(
                         overlayContinueChange = onOverlayContinueChanged,
                         displayMode = anime?.seasonDisplayMode ?: 0L,
                         displayModeChange = onDisplayModeChanged,
+                        isLocalPelis = anime?.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID,
                     )
                 }
             }
@@ -246,7 +247,9 @@ private fun ColumnScope.SeasonDisplayPage(
     overlayContinueChange: (Boolean) -> Unit,
     displayMode: Long,
     displayModeChange: (Long) -> Unit,
+    isLocalPelis: Boolean = false,
 ) {
+
     SettingsChipRow(MR.strings.action_display_mode) {
         displayModes.map { (titleRes, mode) ->
             FilterChip(
@@ -326,17 +329,24 @@ private fun ColumnScope.SeasonDisplayPage(
     )
 
     HeadingItem(MR.strings.action_display_grid_mode)
+    val isLocalPelis = anime?.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID
     listOf(
         MR.strings.show_title to Anime.SEASON_DISPLAY_MODE_SOURCE,
         MR.strings.show_season_number to Anime.SEASON_DISPLAY_MODE_NUMBER,
     ).map { (titleRes, mode) ->
+        val labelText = if (isLocalPelis && mode == Anime.SEASON_DISPLAY_MODE_NUMBER) {
+            "Mostrar número de película"
+        } else {
+            stringResource(titleRes)
+        }
         RadioItem(
-            label = stringResource(titleRes),
+            label = labelText,
             selected = displayMode == mode,
             onClick = { displayModeChange(mode) },
         )
     }
 }
+
 
 @Composable
 private fun SetAsDefaultDialog(
