@@ -448,11 +448,13 @@ class AnimeScreen(
                                     genres = tags,
                                     status = status?.toInt() ?: dialog.anime.status.toInt(),
                                 )
+                                screenModel.fetchAllFromSource(manualFetch = false)
                             }
                         }
                     },
                 )
             }
+
 
             // ANZ -->
             is AnimeScreenModel.Dialog.LocalScorePicker -> { // ANZ
