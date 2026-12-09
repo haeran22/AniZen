@@ -1173,7 +1173,9 @@ class AnimeScreenModel(
                 ogStatus = status ?: 0,
                 lastUpdate = anime.lastUpdate + 1,
             )
-            (sourceManager.get(LocalAnimeSource.ID) as LocalAnimeSource).updateAnimeInfo(anime.toSAnime())
+            val localSource = (sourceManager.get(state.anime.source) as? LocalAnimeSource)
+                ?: (sourceManager.get(LocalAnimeSource.ID) as LocalAnimeSource)
+            localSource.updateAnimeInfo(anime.toSAnime())
             val savedSeason = AnimeSeasonStore.getSeason(context, anime)
             AnimeSeasonStore.writeSeasonToDetailsJson(anime.url, savedSeason)
             screenModelScope.launchNonCancellable {
@@ -1461,7 +1463,7 @@ class AnimeScreenModel(
                     fetchSeasons = true,
                 ).seasons
 
-                val newSeasons = syncSeasonsWithSource.await(
+                syncSeasonsWithSource.await(
                     seasons,
                     state.anime,
                     state.source,
@@ -1469,22 +1471,26 @@ class AnimeScreenModel(
                 )
 
                 if (state.anime.isLocal()) {
-                    val childSeasons = animeRepository.getAnimeSeasonsById(state.anime.id)
-                    childSeasons.forEach { seasonAnime ->
-                        val child = seasonAnime.anime
-                        val episodes = state.source.getAnimeEpisodeUpdate(
-                            anime = child.toSAnime(),
-                            episodes = emptyList(),
-                            fetchDetails = false,
-                            fetchEpisodes = true,
-                        ).episodes
-                        syncEpisodesWithSource.await(episodes, child, state.source, manualFetch)
-                    }
+                    val childAnimes = (
+                        getSeasonsByAnimeId.await(state.anime.id) +
+                            animeRepository.getAnimeSeasonsById(state.anime.id).map { it.anime }
+                        ).distinctBy { it.id }
+
+                    childAnimes.map { child ->
+                        async {
+                            runCatching {
+                                val episodes = state.source.getAnimeEpisodeUpdate(
+                                    anime = child.toSAnime(),
+                                    episodes = emptyList(),
+                                    fetchDetails = false,
+                                    fetchEpisodes = true,
+                                ).episodes
+                                syncEpisodesWithSource.await(episodes, child, state.source, manualFetch)
+                            }
+                        }
+                    }.awaitAll()
                 }
             }
-        } catch (e: Throwable) {
-            // ... resto del catch igual ...
-
         } catch (e: Throwable) {
             val message = if (e is NoSeasonsException) {
                 context.stringResource(MR.strings.no_episodes_error)
