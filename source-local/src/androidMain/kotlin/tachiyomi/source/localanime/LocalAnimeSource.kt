@@ -221,6 +221,7 @@ actual class LocalAnimeSource(
         AnimesPage(animes.toList(), false)
     }
 
+
     // Old fetch functions
 
     @Deprecated("Use the non-RxJava API instead", replaceWith = ReplaceWith("getPopular"))
@@ -286,6 +287,8 @@ actual class LocalAnimeSource(
 
         return@withIOContext anime
     }
+
+
 
     // Seasons (subfolders inside anime directory, Movie-style)
     override suspend fun getSeasonList(anime: SAnime): List<SAnime> = withIOContext {
@@ -398,7 +401,7 @@ actual class LocalAnimeSource(
                         }
 
                         matchedData?.also { data ->
-                            data.name?.takeIf { it.isNotBlank() }?.also { name = "\u200B$it" }
+                            data.name?.takeIf { it.isNotBlank() }?.also { name = "​$it" }
                             data.date_upload?.also { date_upload = parseDate(it) }
                             scanlator = data.scanlator
                             summary = data.summary
@@ -419,6 +422,22 @@ actual class LocalAnimeSource(
                 val e = e2.episode_number.compareTo(e1.episode_number)
                 if (e == 0) e2.name.compareToCaseInsensitiveNaturalOrder(e1.name) else e
             }
+
+        // Generate the cover from the first episode found if not available
+            /*
+        // Generate the cover from the first episode found if not available
+        if (anime.thumbnail_url == null) {
+            scope.launch {
+                try {
+                    episodes.lastOrNull()?.let { episode ->
+                        updateCoverFromVideo(episode, anime)
+                    }
+                } catch (e: Exception) {
+                    logcat(LogPriority.ERROR) { "Couldn't extract thumbnail from video: $e" }
+                }
+            }
+        }
+        */
 
         episodes
     }
@@ -471,7 +490,7 @@ actual class LocalAnimeSource(
         val ALL_IDS = setOf(ID, PELIS_ID, SERIES_ID)
         const val HELP_URL = "https://aniyomi.org/help/guides/local-anime/"
 
-        private val SEASON_REGEX = Regex("""(?i)(?:^|\b|\s|\[|_)(?:s|season\s*)(\d+)(?:\s|e|x|\||-|\.|\b|\]|_|$)""")
+        private val SEASON_REGEX = Regex("""(?i)(?:^||\s|\[|_)(?:s|season\s*)(\d+)(?:\s|e|x|\||-|\.||\]|_|$)""")
         private val YEAR_REGEX = Regex("""\((\d{4})\)""")
         private const val DEFAULT_COVER_NAME = "cover.jpg"
         private const val DEFAULT_THUMBNAIL_NAME = "thumbnail.jpg"
