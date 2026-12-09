@@ -778,22 +778,23 @@ private fun AnimeContentInfo(
 
         MergedSourcesInfo(mergedSources)
 
-        if (anime.isLocal() && anime.source != tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID) {
+         if (anime.isLocal()) {
+            val isPelis = anime.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID
             val localSeason = remember(anime.id, anime.url, anime.seasonNumber) {
                 AnimeSeasonStore.readSeasonFromDetailsJson(anime.url)
                     ?: anime.seasonNumber?.toInt()?.takeIf { it > 0 }
                     ?: AnimeSeasonStore.getSeason(context, anime).takeIf { it > 0 }
             }
-            if (localSeason != null && localSeason > 0 && localSeason != 1000) {
+            if (localSeason != null && localSeason in 1..999) {
+                val label = if (isPelis) "Película" else "Temporada"
                 Spacer(modifier = Modifier.width(4.dp))
                 InfoChip(
                     icon = Icons.Outlined.Public,
-                    text = String.format(Locale.US, "Temporada %02d", localSeason),
+                    text = String.format(Locale.US, "$label %02d", localSeason),
                 )
             }
         }
-    }
-}
+
 
 @Composable
 private fun MergedSourcesInfo(
