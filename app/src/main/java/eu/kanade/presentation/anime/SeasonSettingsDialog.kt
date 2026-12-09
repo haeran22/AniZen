@@ -125,8 +125,10 @@ fun SeasonSettingsDialog(
                         sortingMode = anime?.seasonSorting ?: 0,
                         sortDescending = anime?.seasonSortDescending() ?: false,
                         onItemSelected = onSortModeChanged,
+                        isLocalPelis = anime?.source == LocalAnimeSource.PELIS_ID,
                     )
                 }
+
                 2 -> {
                     SeasonDisplayPage(
                         displayGridMode = anime?.seasonDisplayGridMode ?: SeasonDisplayMode.CompactGrid,
@@ -205,6 +207,7 @@ private fun ColumnScope.SeasonSortPage(
     sortingMode: Long,
     sortDescending: Boolean,
     onItemSelected: (Long) -> Unit,
+    isLocalPelis: Boolean = false,
 ) {
     listOf(
         MR.strings.sort_by_source to Anime.SEASON_SORT_SOURCE,
@@ -215,13 +218,19 @@ private fun ColumnScope.SeasonSortPage(
         MR.strings.action_sort_last_seen to Anime.SEASON_SORT_LAST_SEEN,
         MR.strings.action_sort_episode_fetch_date to Anime.SEASON_SORT_FETCHED,
     ).map { (titleRes, mode) ->
+        val labelText = if (isLocalPelis && mode == Anime.SEASON_SORT_SEASON) {
+            "Número de película"
+        } else {
+            stringResource(titleRes)
+        }
         SortItem(
-            label = stringResource(titleRes),
+            label = labelText,
             sortDescending = sortDescending.takeIf { sortingMode == mode },
             onClick = { onItemSelected(mode) },
         )
     }
 }
+
 
 private val displayModes = listOf(
     MR.strings.action_display_grid to SeasonDisplayMode.CompactGrid,
