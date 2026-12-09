@@ -1190,9 +1190,12 @@ class AnimeScreenModel(
                         description = newDesc,
                         genre = tags,
                         status = status,
+                        lastUpdate = System.currentTimeMillis(),
                     ),
                 )
             }
+
+
         } else {
             val genre = if (!tags.isNullOrEmpty() && tags != state.anime.ogGenre) tags else null
             setCustomAnimeInfo.set(
