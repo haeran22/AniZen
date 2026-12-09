@@ -1,7 +1,6 @@
 // AY -->
 package eu.kanade.presentation.anime.components
 
-import tachiyomi.source.localanime.isLocal
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import eu.kanade.presentation.library.components.AnimeComfortableGridItem
@@ -16,6 +15,8 @@ import tachiyomi.domain.anime.model.SeasonAnime
 import tachiyomi.domain.anime.model.SeasonDisplayMode
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.source.localanime.LocalAnimeSource
+import tachiyomi.source.localanime.isLocal
 import kotlin.math.roundToInt
 
 @Composable
@@ -27,12 +28,17 @@ fun AnimeSeasonListItem(
     onClickContinueWatching: ((SeasonAnime) -> Unit)?,
     listItemModifier: Modifier = Modifier,
 ) {
-       val itemAnime = item.seasonAnime.anime
+    val itemAnime = item.seasonAnime.anime
     val seasonNum = itemAnime.seasonNumber ?: 0.0
-    val title = if (!itemAnime.isLocal() && anime.seasonDisplayMode == Anime.SEASON_DISPLAY_MODE_NUMBER && seasonNum > 0.0) {
+    val isLocalPelis = anime.source == LocalAnimeSource.PELIS_ID || itemAnime.source == LocalAnimeSource.PELIS_ID
+    val showNumberMode = anime.seasonDisplayMode == Anime.SEASON_DISPLAY_MODE_NUMBER && seasonNum > 0.0
+
+    val title = if (showNumberMode && (!itemAnime.isLocal() || isLocalPelis)) {
         val major = seasonNum.toInt()
         val minor = ((seasonNum - major) * 100).roundToInt()
-        if (minor > 0) {
+        if (isLocalPelis) {
+            if (minor > 0) "Película $major.$minor" else "Película $major"
+        } else if (minor > 0) {
             stringResource(
                 MR.strings.display_mode_season_part,
                 major.toString(),
@@ -47,7 +53,6 @@ fun AnimeSeasonListItem(
     } else {
         itemAnime.title
     }
-
 
     when (anime.seasonDisplayGridMode) {
         SeasonDisplayMode.ComfortableGrid -> {
