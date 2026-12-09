@@ -81,7 +81,7 @@ actual class LocalAnimeSource(
 
     private fun extractYear(text: String?): Int? {
         if (text.isNullOrBlank()) return null
-        val match = YEAR_REGEX.find(text) ?: return null
+        val match = Regex("""\((\d{4})\)""").find(text) ?: return null
         return match.groupValues.getOrNull(1)?.toIntOrNull()
     }
 
@@ -92,17 +92,21 @@ actual class LocalAnimeSource(
                 if (id == PELIS_ID) {
                     val y1 = extractYear(d1.name)
                     val y2 = extractYear(d2.name)
-                    if (y1 != null && y2 != null && y1 != y2) {
-                        return@sortedWith y1.compareTo(y2)
+                    when {
+                        y1 != null && y2 != null && y1 != y2 -> y1.compareTo(y2)
+                        y1 != null && y2 == null -> -1
+                        y1 == null && y2 != null -> 1
+                        else -> d1.name.orEmpty().compareToCaseInsensitiveNaturalOrder(d2.name.orEmpty())
                     }
-                }
-                val s1 = extractSeasonNumber(d1.name)
-                val s2 = extractSeasonNumber(d2.name)
-                when {
-                    s1 != null && s2 != null && s1 != s2 -> s1.compareTo(s2)
-                    s1 != null && s2 == null -> -1
-                    s1 == null && s2 != null -> 1
-                    else -> d1.name.orEmpty().compareToCaseInsensitiveNaturalOrder(d2.name.orEmpty())
+                } else {
+                    val s1 = extractSeasonNumber(d1.name)
+                    val s2 = extractSeasonNumber(d2.name)
+                    when {
+                        s1 != null && s2 != null && s1 != s2 -> s1.compareTo(s2)
+                        s1 != null && s2 == null -> -1
+                        s1 == null && s2 != null -> 1
+                        else -> d1.name.orEmpty().compareToCaseInsensitiveNaturalOrder(d2.name.orEmpty())
+                    }
                 }
             }
     }
@@ -261,11 +265,13 @@ actual class LocalAnimeSource(
         val hasSeasonFolders = isRootAnime && getSeasonSubdirectories(anime.url).isNotEmpty()
         anime.fetch_type = if (hasSeasonFolders) FetchType.Seasons else FetchType.Episodes
 
-        if (!isRootAnime) {
+        if (id == PELIS_ID) {
+            anime.season_number = 1000.0
+        } else if (!isRootAnime) {
             val folderName = anime.url.substringAfterLast('/')
-            extractSeasonNumber(folderName)?.let {
-                anime.season_number = it.toDouble()
-            }
+            anime.season_number = (extractSeasonNumber(folderName) ?: 1000).toDouble()
+        } else if (!hasSeasonFolders) {
+            anime.season_number = 1000.0
         }
 
         val animeDirFiles = fileSystem.getFilesInAnimeDirectory(anime.url)
@@ -288,8 +294,6 @@ actual class LocalAnimeSource(
         return@withIOContext anime
     }
 
-
-
     // Seasons (subfolders inside anime directory, Movie-style)
     override suspend fun getSeasonList(anime: SAnime): List<SAnime> = withIOContext {
         val seasonDirs = getSeasonSubdirectories(anime.url)
@@ -299,9 +303,9 @@ actual class LocalAnimeSource(
             val folderName = seasonDir.name.orEmpty()
             val seasonUrl = "${anime.url}/$folderName"
             val detectedSeasonNum = if (id == PELIS_ID) {
-                index + 1
+                1000
             } else {
-                extractSeasonNumber(folderName) ?: (index + 1)
+                extractSeasonNumber(folderName) ?: 1000
             }
 
             SAnime.create().apply {
