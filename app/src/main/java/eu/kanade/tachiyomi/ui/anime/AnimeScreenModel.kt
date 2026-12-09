@@ -2173,7 +2173,7 @@ class AnimeScreenModel(
         }
     }
 
-    private fun List<tachiyomi.domain.anime.model.SeasonAnime>.applySeasonFiltersAndSort(
+     private fun List<tachiyomi.domain.anime.model.SeasonAnime>.applySeasonFiltersAndSort(
         anime: Anime,
     ): List<tachiyomi.domain.anime.model.SeasonAnime> {
         val filtered = this.filter { seasonAnime ->
@@ -2217,7 +2217,7 @@ class AnimeScreenModel(
             Anime.SEASON_SORT_ALPHABET -> Comparator { a, b ->
                 a.anime.title.compareTo(b.anime.title, ignoreCase = true)
             }
-            Anime.SEASON_SORT_UNSEEN -> Comparator { a, b ->
+            Anime.SEASON_SORT_COUNT -> Comparator { a, b ->
                 a.unseenCount.compareTo(b.unseenCount)
             }
             Anime.SEASON_SORT_LAST_SEEN -> Comparator { a, b ->
@@ -2232,6 +2232,8 @@ class AnimeScreenModel(
         val sorted = filtered.sortedWith(comparator)
         return if (anime.seasonSortDescending()) sorted.reversed() else sorted
     }
+
+    private fun List<tachiyomi.domain.anime.model.SeasonAnime>.toAnimeSeasonItems(anime: Anime): List<AnimeSeasonItem> {
         return map { seasonAnime ->
             val itemAnime = seasonAnime.anime
             AnimeSeasonItem(
