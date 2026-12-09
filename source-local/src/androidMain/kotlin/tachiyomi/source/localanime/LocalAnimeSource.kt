@@ -295,15 +295,29 @@ actual class LocalAnimeSource(
     }
 
     // Seasons (subfolders inside anime directory, Movie-style)
-    override suspend fun getSeasonList(anime: SAnime): List<SAnime> = withIOContext {
+        override suspend fun getSeasonList(anime: SAnime): List<SAnime> = withIOContext {
         val seasonDirs = getSeasonSubdirectories(anime.url)
         if (seasonDirs.isEmpty()) return@withIOContext emptyList()
 
-        seasonDirs.mapIndexed { index, seasonDir ->
+        val orderedDirs = if (id == PELIS_ID) {
+            seasonDirs.sortedWith(
+                compareBy(
+                    { dir ->
+                        Regex("""\((\d{4})\)""").find(dir.name.orEmpty())
+                            ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: Int.MAX_VALUE
+                    },
+                    { dir -> dir.name.orEmpty().lowercase() },
+                ),
+            )
+        } else {
+            seasonDirs
+        }
+
+        orderedDirs.mapIndexed { index, seasonDir ->
             val folderName = seasonDir.name.orEmpty()
             val seasonUrl = "${anime.url}/$folderName"
             val detectedSeasonNum = if (id == PELIS_ID) {
-                1000
+                index + 1
             } else {
                 extractSeasonNumber(folderName) ?: 1000
             }
