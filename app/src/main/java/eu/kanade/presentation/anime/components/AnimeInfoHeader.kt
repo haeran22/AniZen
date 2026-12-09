@@ -778,7 +778,7 @@ private fun AnimeContentInfo(
 
         MergedSourcesInfo(mergedSources)
 
-               if (anime.isLocal() && anime.source != tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID) {
+        if (anime.isLocal() && anime.source != tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID) {
             val localSeason = remember(anime.id, anime.url, anime.seasonNumber) {
                 AnimeSeasonStore.readSeasonFromDetailsJson(anime.url)
                     ?: anime.seasonNumber?.toInt()?.takeIf { it > 0 }
@@ -792,8 +792,8 @@ private fun AnimeContentInfo(
                 )
             }
         }
-
-
+    }
+}
 
 @Composable
 private fun MergedSourcesInfo(
