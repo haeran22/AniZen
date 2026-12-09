@@ -692,7 +692,9 @@ class AnimeScreenModel(
                         }
                     }
 
-                    val seasonItems = correctedSeasonAnimes.toAnimeSeasonItems(correctedAnime)
+                    val seasonItems = correctedSeasonAnimes
+                        .applySeasonFiltersAndSort(correctedAnime)
+                        .toAnimeSeasonItems(correctedAnime)
                     val seasons = correctedSeasonAnimes.map {
                         tachiyomi.domain.anime.model.Season(
                             anime = it.anime,
@@ -2171,7 +2173,65 @@ class AnimeScreenModel(
         }
     }
 
-    private fun List<tachiyomi.domain.anime.model.SeasonAnime>.toAnimeSeasonItems(anime: Anime): List<AnimeSeasonItem> {
+    private fun List<tachiyomi.domain.anime.model.SeasonAnime>.applySeasonFiltersAndSort(
+        anime: Anime,
+    ): List<tachiyomi.domain.anime.model.SeasonAnime> {
+        val filtered = this.filter { seasonAnime ->
+            val item = seasonAnime.anime
+            val downloadOk = when (anime.seasonDownloadedFilter) {
+                TriState.ENABLED_IS -> downloadManager.getDownloadCount(item) > 0
+                TriState.ENABLED_NOT -> downloadManager.getDownloadCount(item) == 0
+                TriState.DISABLED -> true
+            }
+            val unseenOk = when (anime.seasonUnseenFilter) {
+                TriState.ENABLED_IS -> seasonAnime.unseenCount > 0
+                TriState.ENABLED_NOT -> seasonAnime.unseenCount == 0L
+                TriState.DISABLED -> true
+            }
+            val startedOk = when (anime.seasonStartedFilter) {
+                TriState.ENABLED_IS -> seasonAnime.seenCount > 0
+                TriState.ENABLED_NOT -> seasonAnime.seenCount == 0L
+                TriState.DISABLED -> true
+            }
+            val completedOk = when (anime.seasonCompletedFilter) {
+                TriState.ENABLED_IS -> seasonAnime.totalCount > 0 && seasonAnime.seenCount >= seasonAnime.totalCount
+                TriState.ENABLED_NOT -> seasonAnime.totalCount == 0L || seasonAnime.seenCount < seasonAnime.totalCount
+                TriState.DISABLED -> true
+            }
+            downloadOk && unseenOk && startedOk && completedOk
+        }
+
+        val comparator: Comparator<tachiyomi.domain.anime.model.SeasonAnime> = when (anime.seasonSorting) {
+            Anime.SEASON_SORT_SOURCE -> Comparator { a, b ->
+                a.anime.id.compareTo(b.anime.id)
+            }
+            Anime.SEASON_SORT_SEASON -> Comparator { a, b ->
+                val sA = a.anime.seasonNumber ?: 0.0
+                val sB = b.anime.seasonNumber ?: 0.0
+                val cmp = sA.compareTo(sB)
+                if (cmp != 0) cmp else a.anime.title.compareTo(b.anime.title, ignoreCase = true)
+            }
+            Anime.SEASON_SORT_UPLOAD -> Comparator { a, b ->
+                a.anime.dateAdded.compareTo(b.anime.dateAdded)
+            }
+            Anime.SEASON_SORT_ALPHABET -> Comparator { a, b ->
+                a.anime.title.compareTo(b.anime.title, ignoreCase = true)
+            }
+            Anime.SEASON_SORT_UNSEEN -> Comparator { a, b ->
+                a.unseenCount.compareTo(b.unseenCount)
+            }
+            Anime.SEASON_SORT_LAST_SEEN -> Comparator { a, b ->
+                a.lastSeen.compareTo(b.lastSeen)
+            }
+            Anime.SEASON_SORT_FETCHED -> Comparator { a, b ->
+                a.anime.lastUpdate.compareTo(b.anime.lastUpdate)
+            }
+            else -> Comparator { a, b -> a.anime.id.compareTo(b.anime.id) }
+        }
+
+        val sorted = filtered.sortedWith(comparator)
+        return if (anime.seasonSortDescending()) sorted.reversed() else sorted
+    }
         return map { seasonAnime ->
             val itemAnime = seasonAnime.anime
             AnimeSeasonItem(
