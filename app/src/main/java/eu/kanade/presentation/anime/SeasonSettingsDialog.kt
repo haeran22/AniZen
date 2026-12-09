@@ -37,6 +37,7 @@ import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.components.SortItem
 import tachiyomi.presentation.core.components.TriStateItem
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.source.localanime.LocalAnimeSource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -144,7 +145,7 @@ fun SeasonSettingsDialog(
                         overlayContinueChange = onOverlayContinueChanged,
                         displayMode = anime?.seasonDisplayMode ?: 0L,
                         displayModeChange = onDisplayModeChanged,
-                        isLocalPelis = anime?.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID,
+                        isLocalPelis = anime?.source == LocalAnimeSource.PELIS_ID,
                     )
                 }
             }
@@ -249,7 +250,6 @@ private fun ColumnScope.SeasonDisplayPage(
     displayModeChange: (Long) -> Unit,
     isLocalPelis: Boolean = false,
 ) {
-
     SettingsChipRow(MR.strings.action_display_mode) {
         displayModes.map { (titleRes, mode) ->
             FilterChip(
@@ -329,7 +329,6 @@ private fun ColumnScope.SeasonDisplayPage(
     )
 
     HeadingItem(MR.strings.action_display_grid_mode)
-    val isLocalPelis = anime?.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID
     listOf(
         MR.strings.show_title to Anime.SEASON_DISPLAY_MODE_SOURCE,
         MR.strings.show_season_number to Anime.SEASON_DISPLAY_MODE_NUMBER,
@@ -346,7 +345,6 @@ private fun ColumnScope.SeasonDisplayPage(
         )
     }
 }
-
 
 @Composable
 private fun SetAsDefaultDialog(
