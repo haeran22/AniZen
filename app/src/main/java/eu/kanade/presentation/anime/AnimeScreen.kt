@@ -751,15 +751,28 @@ onClickEditInfo = onEditInfoClicked.takeIf { state.anime.favorite || state.anime
 
                             if (state.anime.fetchType == FetchType.Seasons) {
                                 item(key = "season-header-small", contentType = AnimeScreenItem.EPISODE_HEADER) {
-                                    EpisodeHeader(
-                                        enabled = !isAnySelected,
-                                        episodeCount = state.processedSeasonItems.size,
-                                        missingEpisodeCount = 0,
-                                        onClick = onFilterClicked,
-                                        fetchType = FetchType.Seasons,
-                                    )
+                                    if (state.anime.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID) {
+                                        val count = state.processedSeasonItems.size
+                                        Text(
+text = if (count == 1) "1 movie" else "$count movies",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable(enabled = !isAnySelected, onClick = onFilterClicked)
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        )
+                                    } else {
+                                        EpisodeHeader(
+                                            enabled = !isAnySelected,
+                                            episodeCount = state.processedSeasonItems.size,
+                                            missingEpisodeCount = 0,
+                                            onClick = onFilterClicked,
+                                            fetchType = FetchType.Seasons,
+                                        )
+                                    }
                                 }
                             } else {
+
                                 item(key = "episode-header-small", contentType = AnimeScreenItem.EPISODE_HEADER) {
                                     EpisodeHeader(
                                         enabled = !isAnySelected,
@@ -1272,14 +1285,27 @@ onClickEditInfo = onEditInfoClicked.takeIf { state.anime.favorite || state.anime
 
                                     if (state.anime.fetchType == FetchType.Seasons) {
                                         item(key = "season-header-large", contentType = AnimeScreenItem.EPISODE_HEADER) {
-                                            EpisodeHeader(
-                                                enabled = !isAnySelected,
-                                                episodeCount = state.processedSeasonItems.size,
-                                                missingEpisodeCount = 0,
-                                                onClick = onFilterButtonClicked,
-                                                fetchType = FetchType.Seasons,
-                                            )
+                                            if (state.anime.source == tachiyomi.source.localanime.LocalAnimeSource.PELIS_ID) {
+                                                val count = state.processedSeasonItems.size
+                                                Text(
+                                                    text = if (count == 1) "1 movie" else "$count movies",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable(enabled = !isAnySelected, onClick = onFilterButtonClicked)
+                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                )
+                                            } else {
+                                                EpisodeHeader(
+                                                    enabled = !isAnySelected,
+                                                    episodeCount = state.processedSeasonItems.size,
+                                                    missingEpisodeCount = 0,
+                                                    onClick = onFilterButtonClicked,
+                                                    fetchType = FetchType.Seasons,
+                                                )
+                                            }
                                         }
+
                                         val columns = if (state.anime.seasonDisplayGridMode == SeasonDisplayMode.List) {
                                             1
                                         } else {
