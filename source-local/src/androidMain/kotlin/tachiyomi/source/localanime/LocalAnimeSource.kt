@@ -79,10 +79,23 @@ actual class LocalAnimeSource(
         return match.groupValues.getOrNull(1)?.toIntOrNull()
     }
 
+      private fun extractYear(text: String?): Int? {
+        if (text.isNullOrBlank()) return null
+        val match = YEAR_REGEX.find(text) ?: return null
+        return match.groupValues.getOrNull(1)?.toIntOrNull()
+    }
+
     private fun getSeasonSubdirectories(animeUrl: String): List<UniFile> {
         return fileSystem.getFilesInAnimeDirectory(animeUrl)
             .filter { it.isDirectory && !it.name.orEmpty().startsWith('.') }
             .sortedWith { d1, d2 ->
+                if (id == PELIS_ID) {
+                    val y1 = extractYear(d1.name)
+                    val y2 = extractYear(d2.name)
+                    if (y1 != null && y2 != null && y1 != y2) {
+                        return@sortedWith y1.compareTo(y2)
+                    }
+                }
                 val s1 = extractSeasonNumber(d1.name)
                 val s2 = extractSeasonNumber(d2.name)
                 when {
@@ -93,6 +106,7 @@ actual class LocalAnimeSource(
                 }
             }
     }
+
 
     private fun findCoverUri(dirUrl: String): String? {
         coverManager.find(dirUrl)?.let { return it.uri.toString() }
@@ -315,7 +329,12 @@ actual class LocalAnimeSource(
         seasonDirs.mapIndexed { index, seasonDir ->
             val folderName = seasonDir.name.orEmpty()
             val seasonUrl = "${anime.url}/$folderName"
-            val detectedSeasonNum = extractSeasonNumber(folderName) ?: (index + 1)
+            val detectedSeasonNum = if (id == PELIS_ID) {
+                index + 1
+            } else {
+                extractSeasonNumber(folderName) ?: (index + 1)
+            }
+
 
             SAnime.create().apply {
                 url = seasonUrl
@@ -488,7 +507,8 @@ actual class LocalAnimeSource(
         val ALL_IDS = setOf(ID, PELIS_ID, SERIES_ID)
         const val HELP_URL = "https://aniyomi.org/help/guides/local-anime/"
 
-        private val SEASON_REGEX = Regex("""(?i)(?:^||\s|\[|_)(?:s|season\s*)(\d+)(?:\s|e|x|\||-|\.||\]|_|$)""")
+        private val SEASON_REGEX = Regex("""(?i)(?:^|\b|\s|\[|_)(?:s|season\s*)(\d+)(?:\s|e|x|\||-|\.|\b|\]|_|$)""")
+        private val YEAR_REGEX = Regex("""\((\d{4})\)""")
         private const val DEFAULT_COVER_NAME = "cover.jpg"
         private const val DEFAULT_THUMBNAIL_NAME = "thumbnail.jpg"
         private val LATEST_THRESHOLD = TimeUnit.MILLISECONDS.convert(7, TimeUnit.DAYS)
