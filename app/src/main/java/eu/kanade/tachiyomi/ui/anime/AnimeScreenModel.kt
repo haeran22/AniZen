@@ -1450,7 +1450,6 @@ class AnimeScreenModel(
         }
     }
 
-
     private suspend fun fetchSeasonsFromSource(manualFetch: Boolean = false) {
         val state = successState ?: return
         try {
@@ -1468,7 +1467,24 @@ class AnimeScreenModel(
                     state.source,
                     manualFetch,
                 )
+
+                if (state.anime.isLocal()) {
+                    val childSeasons = animeRepository.getAnimeSeasonsById(state.anime.id)
+                    childSeasons.forEach { seasonAnime ->
+                        val child = seasonAnime.anime
+                        val episodes = state.source.getAnimeEpisodeUpdate(
+                            anime = child.toSAnime(),
+                            episodes = emptyList(),
+                            fetchDetails = false,
+                            fetchEpisodes = true,
+                        ).episodes
+                        syncEpisodesWithSource.await(episodes, child, state.source, manualFetch)
+                    }
+                }
             }
+        } catch (e: Throwable) {
+            // ... resto del catch igual ...
+
         } catch (e: Throwable) {
             val message = if (e is NoSeasonsException) {
                 context.stringResource(MR.strings.no_episodes_error)
