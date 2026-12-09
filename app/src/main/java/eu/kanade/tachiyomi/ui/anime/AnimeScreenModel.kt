@@ -2203,14 +2203,31 @@ class AnimeScreenModel(
 
         val comparator: Comparator<tachiyomi.domain.anime.model.SeasonAnime> = when (anime.seasonSorting) {
             Anime.SEASON_SORT_SOURCE -> Comparator { a, b ->
-                a.anime.id.compareTo(b.anime.id)
+                if (anime.source == LocalAnimeSource.PELIS_ID) {
+                    val yA = Regex("""\((\d{4})\)""").find(a.anime.url)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: Int.MAX_VALUE
+                    val yB = Regex("""\((\d{4})\)""").find(b.anime.url)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: Int.MAX_VALUE
+                    val cmp = yA.compareTo(yB)
+                    if (cmp != 0) cmp else a.anime.url.compareTo(b.anime.url, ignoreCase = true)
+                } else {
+                    a.anime.id.compareTo(b.anime.id)
+                }
             }
+
             Anime.SEASON_SORT_SEASON -> Comparator { a, b ->
-                val sA = a.anime.seasonNumber ?: 0.0
-                val sB = b.anime.seasonNumber ?: 0.0
-                val cmp = sA.compareTo(sB)
+                fun effectiveOrder(item: Anime): Int {
+                    val stored = AnimeSeasonStore.readSeasonFromDetailsJson(item.url)
+                        ?: item.seasonNumber?.toInt()?.takeIf { it in 1..999 }
+                    if (stored != null && stored in 1..999) return stored
+                    val yearMatch = Regex("""\((\d{4})\)""").find(item.title)
+                        ?: Regex("""\((\d{4})\)""").find(item.url)
+                    return yearMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1000
+                }
+                val orderA = effectiveOrder(a.anime)
+                val orderB = effectiveOrder(b.anime)
+                val cmp = orderA.compareTo(orderB)
                 if (cmp != 0) cmp else a.anime.title.compareTo(b.anime.title, ignoreCase = true)
             }
+
             Anime.SEASON_SORT_UPLOAD -> Comparator { a, b ->
                 a.anime.dateAdded.compareTo(b.anime.dateAdded)
             }
