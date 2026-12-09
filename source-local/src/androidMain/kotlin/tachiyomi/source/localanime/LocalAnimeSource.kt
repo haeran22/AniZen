@@ -256,7 +256,7 @@ actual class LocalAnimeSource(
     }
 
     // Anime details related
-    override suspend fun getAnimeDetails(anime: SAnime): SAnime = withIOContext {
+        override suspend fun getAnimeDetails(anime: SAnime): SAnime = withIOContext {
         findCoverUri(anime.url)?.let {
             anime.thumbnail_url = it
         }
@@ -266,12 +266,32 @@ actual class LocalAnimeSource(
         anime.fetch_type = if (hasSeasonFolders) FetchType.Seasons else FetchType.Episodes
 
         if (id == PELIS_ID) {
-            anime.season_number = 1000.0
+            if (isRootAnime) {
+                anime.season_number = 1000.0
+            } else if (anime.season_number <= 0.0 || anime.season_number >= 1000.0) {
+                val parentUrl = anime.url.substringBeforeLast('/')
+                val folderName = anime.url.substringAfterLast('/')
+                val orderedDirs = getSeasonSubdirectories(parentUrl).sortedWith(
+                    compareBy(
+                        { dir ->
+                            Regex("""\((\d{4})\)""").find(dir.name.orEmpty())
+                                ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: Int.MAX_VALUE
+                        },
+                        { dir -> dir.name.orEmpty().lowercase() },
+                    ),
+                )
+                val idx = orderedDirs.indexOfFirst { it.name == folderName }
+                anime.season_number = if (idx >= 0) (idx + 1).toDouble() else 1000.0
+            }
         } else if (!isRootAnime) {
-            val folderName = anime.url.substringAfterLast('/')
-            anime.season_number = (extractSeasonNumber(folderName) ?: 1000).toDouble()
-        } else if (!hasSeasonFolders) {
+            if (anime.season_number <= 0.0 || anime.season_number >= 1000.0) {
+                val folderName = anime.url.substringAfterLast('/')
+                anime.season_number = (extractSeasonNumber(folderName) ?: 1000).toDouble()
+            }
+        } else if (hasSeasonFolders) {
             anime.season_number = 1000.0
+        } else if (anime.season_number <= 0.0 || anime.season_number >= 1000.0) {
+            anime.season_number = 1.0
         }
 
         val animeDirFiles = fileSystem.getFilesInAnimeDirectory(anime.url)
@@ -293,6 +313,7 @@ actual class LocalAnimeSource(
 
         return@withIOContext anime
     }
+
 
     // Seasons (subfolders inside anime directory, Movie-style)
         override suspend fun getSeasonList(anime: SAnime): List<SAnime> = withIOContext {
