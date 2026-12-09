@@ -79,7 +79,7 @@ actual class LocalAnimeSource(
         return match.groupValues.getOrNull(1)?.toIntOrNull()
     }
 
-      private fun extractYear(text: String?): Int? {
+    private fun extractYear(text: String?): Int? {
         if (text.isNullOrBlank()) return null
         val match = YEAR_REGEX.find(text) ?: return null
         return match.groupValues.getOrNull(1)?.toIntOrNull()
@@ -106,7 +106,6 @@ actual class LocalAnimeSource(
                 }
             }
     }
-
 
     private fun findCoverUri(dirUrl: String): String? {
         coverManager.find(dirUrl)?.let { return it.uri.toString() }
@@ -211,7 +210,6 @@ actual class LocalAnimeSource(
                                         description?.let { this@apply.description = it }
                                         genre?.let { this@apply.genre = it.joinToString() }
                                         status?.let { this@apply.status = it }
-                                        season?.takeIf { it > 0 }?.let { this@apply.season_number = it.toDouble() }
                                     }
                                 }
                             }
@@ -238,36 +236,18 @@ actual class LocalAnimeSource(
         }
     }
 
-        fun updateAnimeInfo(anime: SAnime) {
+    fun updateAnimeInfo(anime: SAnime) {
         val directory = fileSystem.getAnimeDirectory(anime.url)?.filePath?.let { File(it) }
             ?.takeIf { it.exists() } ?: return
         val existingFileName = directory.listFiles()?.find { it.extension == "json" && it.name != "episodes.json" }?.name
         val file = File(directory, existingFileName ?: "details.json")
-        val existingSeason = if (file.exists()) {
-            runCatching {
-                file.inputStream().use { json.decodeFromStream<AnimeDetails>(it).season }
-            }.getOrNull()
-        } else {
-            null
-        }
-        val seasonTagRegex = Regex("""(?i)^Temporada\s+\d+$""")
-        val cleanedGenres = anime.genre
-            ?.split(", ")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() && !seasonTagRegex.matches(it) }
-            ?.takeIf { it.isNotEmpty() }
-        val details = AnimeDetails(
-            title = anime.title,
-            author = anime.author,
-            artist = anime.artist,
-            description = anime.description,
-            genre = cleanedGenres,
-            status = anime.status,
-            season = existingSeason,
-        )
         file.outputStream().use {
-            json.encodeToStream(details, it)
+            json.encodeToStream(anime.toJson(), it)
         }
+    }
+
+    private fun SAnime.toJson(): AnimeDetails {
+        return AnimeDetails(title, author, artist, description, genre?.split(", "), status)
     }
 
     // Anime details related
@@ -280,11 +260,9 @@ actual class LocalAnimeSource(
         val hasSeasonFolders = isRootAnime && getSeasonSubdirectories(anime.url).isNotEmpty()
         anime.fetch_type = if (hasSeasonFolders) FetchType.Seasons else FetchType.Episodes
 
-        var resolvedSeason: Int? = null
         if (!isRootAnime) {
             val folderName = anime.url.substringAfterLast('/')
             extractSeasonNumber(folderName)?.let {
-                resolvedSeason = it
                 anime.season_number = it.toDouble()
             }
         }
@@ -302,23 +280,11 @@ actual class LocalAnimeSource(
                         description?.let { anime.description = it }
                         genre?.let { anime.genre = it.joinToString() }
                         status?.let { anime.status = it }
-                        season?.takeIf { it > 0 }?.let {
-                            resolvedSeason = it
-                            anime.season_number = it.toDouble()
-                        }
                     }
                 }
             }
 
-    
-         if (resolvedSeason != null && resolvedSeason!! > 0) {
-            anime.season_number = resolvedSeason!!.toDouble()
-        } else if (id == PELIS_ID) {
-            anime.season_number = 1000.0
-        }
-
         return@withIOContext anime
-
     }
 
     // Seasons (subfolders inside anime directory, Movie-style)
@@ -334,7 +300,6 @@ actual class LocalAnimeSource(
             } else {
                 extractSeasonNumber(folderName) ?: (index + 1)
             }
-
 
             SAnime.create().apply {
                 url = seasonUrl
@@ -359,7 +324,6 @@ actual class LocalAnimeSource(
                                 description?.let { this@apply.description = it }
                                 genre?.let { this@apply.genre = it.joinToString() }
                                 status?.let { this@apply.status = it }
-                                season?.takeIf { it > 0 }?.let { this@apply.season_number = it.toDouble() }
                             }
                         }
                     }
@@ -373,7 +337,7 @@ actual class LocalAnimeSource(
         val seasonFromFolder = if (anime.url.contains('/')) {
             extractSeasonNumber(anime.url.substringAfterLast('/'))
         } else {
-            anime.season_number?.toInt()?.takeIf { it > 0 }
+            null
         }
 
         // Load local episodes.json (either in season folder or fallback to root anime folder)
@@ -434,7 +398,7 @@ actual class LocalAnimeSource(
                         }
 
                         matchedData?.also { data ->
-                            data.name?.takeIf { it.isNotBlank() }?.also { name = "​$it" }
+                            data.name?.takeIf { it.isNotBlank() }?.also { name = "\u200B$it" }
                             data.date_upload?.also { date_upload = parseDate(it) }
                             scanlator = data.scanlator
                             summary = data.summary
