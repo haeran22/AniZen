@@ -269,49 +269,60 @@ object LocalMetadataFetcher {
                 }
                 .orEmpty()
 
-            val firstMovieId = parts.firstOrNull()?.get("id")?.jsonPrimitive?.intOrNull
-            if (firstMovieId != null) {
-                val firstMovieUrl = okhttp3.HttpUrl.Builder()
+            val collectedGenres = LinkedHashSet<String>()
+            val collectedDirectors = LinkedHashSet<String>()
+            val collectedStudios = LinkedHashSet<String>()
+            var detectedAnimation = isAnimation
+
+            for (part in parts) {
+                val partId = part["id"]?.jsonPrimitive?.intOrNull ?: continue
+                val movieUrl = okhttp3.HttpUrl.Builder()
                     .scheme("https")
                     .host("api." + "themoviedb.org")
-                    .addPathSegments("3/movie/$firstMovieId")
+                    .addPathSegments("3/movie/$partId")
                     .addQueryParameter("api_key", cleanKey)
                     .addQueryParameter("language", language)
                     .addQueryParameter("append_to_response", "credits")
                     .build()
-                val firstMovieData = executeGetJson(firstMovieUrl.toString())
-                if (firstMovieData != null) {
-                    if (genres.isEmpty()) {
-                        genres = firstMovieData["genres"]?.jsonArray?.mapNotNull {
-                            it.jsonObject["name"]?.jsonPrimitive?.content
-                        }.orEmpty()
-                        isAnimation = firstMovieData["genres"]?.jsonArray?.any {
-                            it.jsonObject["id"]?.jsonPrimitive?.intOrNull == 16
-                        } == true
+                val movieData = executeGetJson(movieUrl.toString()) ?: continue
+
+                movieData["genres"]?.jsonArray?.forEach { el ->
+                    val gObj = el.jsonObject
+                    if (gObj["id"]?.jsonPrimitive?.intOrNull == 16) {
+                        detectedAnimation = true
                     }
-                    if (tmdbAuthorFallback.isBlank()) {
-                        tmdbAuthorFallback = firstMovieData["credits"]?.jsonObject?.get("crew")?.jsonArray
-                            ?.mapNotNull { el ->
-                                val obj = el.jsonObject
-                                if (obj["job"]?.jsonPrimitive?.content == "Director") {
-                                    obj["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-                                } else {
-                                    null
-                                }
-                            }
-                            ?.distinct()
-                            ?.joinToString(", ")
-                            .orEmpty()
-                    }
-                    if (tmdbStudios.isBlank()) {
-                        tmdbStudios = firstMovieData["production_companies"]?.jsonArray?.mapNotNull {
-                            it.jsonObject["name"]?.jsonPrimitive?.content
-                        }?.joinToString(", ").orEmpty()
+                    gObj["name"]?.jsonPrimitive?.content
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { collectedGenres.add(it) }
+                }
+
+                movieData["credits"]?.jsonObject?.get("crew")?.jsonArray?.forEach { el ->
+                    val cObj = el.jsonObject
+                    if (cObj["job"]?.jsonPrimitive?.content == "Director") {
+                        cObj["name"]?.jsonPrimitive?.content
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { collectedDirectors.add(it) }
                     }
                 }
+
+                movieData["production_companies"]?.jsonArray?.forEach { el ->
+                    el.jsonObject["name"]?.jsonPrimitive?.content
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { collectedStudios.add(it) }
+                }
+            }
+
+            if (genres.isEmpty() && collectedGenres.isNotEmpty()) {
+                genres = collectedGenres.toList()
+                isAnimation = detectedAnimation
+            }
+            if (tmdbAuthorFallback.isBlank() && collectedDirectors.isNotEmpty()) {
+                tmdbAuthorFallback = collectedDirectors.joinToString(", ")
+            }
+            if (tmdbStudios.isBlank() && collectedStudios.isNotEmpty()) {
+                tmdbStudios = collectedStudios.joinToString(", ")
             }
         }
-
 
         val baseStatus = mapStatusToAniZen(data["status"]?.jsonPrimitive?.content, isMovie)
         val tmdbCoverCandidates = data["images"]?.jsonObject?.get("posters")?.jsonArray
