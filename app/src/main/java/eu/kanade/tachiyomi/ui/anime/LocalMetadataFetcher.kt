@@ -210,10 +210,10 @@ object LocalMetadataFetcher {
             ?: executeGetJson(baseUrl.newBuilder().setQueryParameter("language", "en-US").build().toString())?.get(titleKey)?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
             ?: origTitle
 
-        val genres = data["genres"]?.jsonArray?.mapNotNull {
+        var genres = data["genres"]?.jsonArray?.mapNotNull {
             it.jsonObject["name"]?.jsonPrimitive?.content
         }.orEmpty()
-        val isAnimation = data["genres"]?.jsonArray?.any {
+        var isAnimation = data["genres"]?.jsonArray?.any {
             it.jsonObject["id"]?.jsonPrimitive?.intOrNull == 16
         } == true
 
@@ -236,18 +236,20 @@ object LocalMetadataFetcher {
             ?.joinToString(", ")
             .orEmpty()
 
-        val tmdbAuthorFallback = tmdbDirectors.ifBlank { tmdbCreators }
+        var tmdbAuthorFallback = tmdbDirectors.ifBlank { tmdbCreators }
 
         if (overview.isBlank() && language != "es-ES") {
-            val fbUrl = "https://api.themoviedb.org/3/$mediaType/$tmdbId".toHttpUrl().newBuilder()
+            val fbUrl = okhttp3.HttpUrl.Builder()
+                .scheme("https")
+                .host("api." + "themoviedb.org")
+                .addPathSegments("3/$mediaType/$tmdbId")
                 .addQueryParameter("api_key", cleanKey)
                 .addQueryParameter("language", "es-ES")
                 .build()
             overview = executeGetJson(fbUrl.toString())?.get("overview")?.jsonPrimitive?.content.orEmpty()
         }
 
-
-        val tmdbStudios = if (isMovie) {
+        var tmdbStudios = if (isMovie) {
             data["production_companies"]?.jsonArray?.mapNotNull {
                 it.jsonObject["name"]?.jsonPrimitive?.content
             }?.joinToString(", ").orEmpty()
@@ -256,6 +258,60 @@ object LocalMetadataFetcher {
                 ?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.content }
                 ?.joinToString(", ").orEmpty()
         }
+
+        if (mediaType == "collection" && (genres.isEmpty() || tmdbAuthorFallback.isBlank() || tmdbStudios.isBlank())) {
+            val parts = data["parts"]?.jsonArray
+                ?.mapNotNull { it as? JsonObject }
+                ?.sortedBy { part ->
+                    part["release_date"]?.jsonPrimitive?.content
+                        ?.takeIf { it.isNotBlank() && it != "null" }
+                        ?: "9999-12-31"
+                }
+                .orEmpty()
+
+            val firstMovieId = parts.firstOrNull()?.get("id")?.jsonPrimitive?.intOrNull
+            if (firstMovieId != null) {
+                val firstMovieUrl = okhttp3.HttpUrl.Builder()
+                    .scheme("https")
+                    .host("api." + "themoviedb.org")
+                    .addPathSegments("3/movie/$firstMovieId")
+                    .addQueryParameter("api_key", cleanKey)
+                    .addQueryParameter("language", language)
+                    .addQueryParameter("append_to_response", "credits")
+                    .build()
+                val firstMovieData = executeGetJson(firstMovieUrl.toString())
+                if (firstMovieData != null) {
+                    if (genres.isEmpty()) {
+                        genres = firstMovieData["genres"]?.jsonArray?.mapNotNull {
+                            it.jsonObject["name"]?.jsonPrimitive?.content
+                        }.orEmpty()
+                        isAnimation = firstMovieData["genres"]?.jsonArray?.any {
+                            it.jsonObject["id"]?.jsonPrimitive?.intOrNull == 16
+                        } == true
+                    }
+                    if (tmdbAuthorFallback.isBlank()) {
+                        tmdbAuthorFallback = firstMovieData["credits"]?.jsonObject?.get("crew")?.jsonArray
+                            ?.mapNotNull { el ->
+                                val obj = el.jsonObject
+                                if (obj["job"]?.jsonPrimitive?.content == "Director") {
+                                    obj["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                                } else {
+                                    null
+                                }
+                            }
+                            ?.distinct()
+                            ?.joinToString(", ")
+                            .orEmpty()
+                    }
+                    if (tmdbStudios.isBlank()) {
+                        tmdbStudios = firstMovieData["production_companies"]?.jsonArray?.mapNotNull {
+                            it.jsonObject["name"]?.jsonPrimitive?.content
+                        }?.joinToString(", ").orEmpty()
+                    }
+                }
+            }
+        }
+
 
         val baseStatus = mapStatusToAniZen(data["status"]?.jsonPrimitive?.content, isMovie)
         val tmdbCoverCandidates = data["images"]?.jsonObject?.get("posters")?.jsonArray
