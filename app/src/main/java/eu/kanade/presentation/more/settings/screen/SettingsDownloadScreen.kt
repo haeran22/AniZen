@@ -108,6 +108,7 @@ object SettingsDownloadScreen : SearchableSettings {
                 downloadPreferences = downloadPreferences,
                 basePreferences = basePreferences,
             ),
+            getPerSourceDownloaderGroup(downloadPreferences = downloadPreferences),
         )
     }
 
@@ -368,6 +369,142 @@ object SettingsDownloadScreen : SearchableSettings {
                     Text(text = stringResource(MR.strings.action_ok))
                 }
             },
+        )
+    }
+    
+    @Composable
+    private fun DownloadLimitDialog(
+        initialValue: Int,
+        onDismissRequest: () -> Unit,
+        onValueChanged: (newValue: Int) -> Unit,
+        onConfirm: () -> Unit,
+    ) {
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            title = { Text(stringResource(MR.strings.download_speed_limit)) },
+            text = {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .padding(bottom = MaterialTheme.padding.medium)
+                            .fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        OutlinedNumericChooser(
+                            label = stringResource(MR.strings.download_speed_limit),
+                            placeholder = "0",
+                            suffix = "KiB/s",
+                            value = initialValue,
+                            step = 100,
+                            min = 0,
+                            onValueChanged = onValueChanged,
+                        )
+                    }
+                    Text(text = stringResource(MR.strings.download_speed_limit_hint))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissRequest) {
+                    Text(text = stringResource(MR.strings.action_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onConfirm()
+                    },
+                ) {
+                    Text(text = stringResource(MR.strings.action_ok))
+                }
+            },
+        )
+    }
+    @Composable
+    private fun getPerSourceDownloaderGroup(
+        downloadPreferences: DownloadPreferences,
+    ): Preference.PreferenceGroup {
+        val sourceManager = remember { Injekt.get<tachiyomi.domain.source.service.SourceManager>() }
+        val sources = remember {
+            sourceManager.getCatalogueSources()
+                .filter { it.id != 0L }
+                .sortedBy { it.name.lowercase() }
+        }
+        val selectedSourceIdStr = rememberSaveable {
+            mutableStateOf(sources.firstOrNull()?.id?.toString().orEmpty())
+        }
+        val selectedSourceId = selectedSourceIdStr.value.toLongOrNull() ?: sources.firstOrNull()?.id ?: -1L
+        val selectedSourceName = sources.firstOrNull { it.id == selectedSourceId }?.name ?: "Ninguna"
+
+        var showSourcePicker by rememberSaveable { mutableStateOf(false) }
+        if (showSourcePicker && sources.isNotEmpty()) {
+            AlertDialog(
+                onDismissRequest = { showSourcePicker = false },
+                title = { Text("Seleccionar fuente") },
+                text = {
+                    Column {
+                        sources.forEach { src ->
+                            TextButton(
+                                onClick = {
+                                    selectedSourceIdStr.value = src.id.toString()
+                                    showSourcePicker = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = src.name,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSourcePicker = false }) {
+                        Text(text = stringResource(MR.strings.action_cancel))
+                    }
+                },
+            )
+        }
+
+        val threadsPref = remember(selectedSourceId) { downloadPreferences.sourceDownloadThreads(selectedSourceId) }
+        val concurrentPref = remember(selectedSourceId) { downloadPreferences.sourceConcurrentDownloads(selectedSourceId) }
+        val modePref = remember(selectedSourceId) { downloadPreferences.sourceDownloaderMode(selectedSourceId) }
+
+        return Preference.PreferenceGroup(
+            title = "Configuración por fuente",
+            preferenceItems = persistentListOf(
+                Preference.PreferenceItem.TextPreference(
+                    title = "Fuente seleccionada",
+                    subtitle = selectedSourceName,
+                    enabled = sources.isNotEmpty(),
+                    onClick = { showSourcePicker = true },
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    pref = modePref,
+                    title = "Descargador para esta fuente",
+                    entries = persistentMapOf(
+                        "default" to "Por defecto (Interno / Global)",
+                        "internal" to "Descargador Interno",
+                        "external" to "Descargador Externo",
+                    ),
+                    enabled = selectedSourceId > 0L,
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    pref = concurrentPref,
+                    title = "Descargas paralelas (Fuente)",
+                    subtitle = "0 = Por defecto (1 / Global)",
+                    entries = (listOf(0 to "Por defecto (1 / Global)") + (1..16).map { it to it.toString() }).toPersistentMap(),
+                    enabled = selectedSourceId > 0L,
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    pref = threadsPref,
+                    title = "Hilos de descarga (Fuente)",
+                    subtitle = "0 = Por defecto (8 / Global)",
+                    entries = (listOf(0 to "Por defecto (8 / Global)") + (1..64).map { it to it.toString() }).toPersistentMap(),
+                    enabled = selectedSourceId > 0L,
+                ),
+            ),
         )
     }
 }
