@@ -645,7 +645,9 @@ class Downloader(
                     }
                 }
 
-                val effectiveVideo = download.video ?: video
+                val resolvedMediaFire = resolveMediaFireVideo(download.video ?: video)
+                download.video = resolvedMediaFire
+                val effectiveVideo = resolvedMediaFire
 
                 download.engineType = detectEngineType(effectiveVideo)
 
