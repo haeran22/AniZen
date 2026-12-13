@@ -224,12 +224,14 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                     pref = preferredQuality,
                     title = stringResource(MR.strings.pref_preferred_quality),
                     entries = persistentMapOf(
+                        "off" to "Por defecto (Extensión)",
                         "1080" to stringResource(MR.strings.pref_high_quality),
                         "720" to "720p",
                         "480" to "480p",
                         "360" to "360p",
                     ),
                 ),
+
                 Preference.PreferenceItem.SwitchPreference(
                     pref = perAnimeDefaultStream,
                     title = stringResource(MR.strings.pref_default_stream_per_anime),
