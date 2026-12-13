@@ -19,17 +19,24 @@ object TurnstileAutoClicker {
     private const val POLL_INTERVAL_MS = 900L
     private const val MAX_ATTEMPTS = 12
     private const val MAX_CLICKS = 3
+    private const val TAG_KEY_STOPPER = 0x5455524E // "TURN"
 
     fun attachTo(webView: WebView) {
+        // Cancel any previous monitor attached to this WebView instance
+        (webView.getTag(TAG_KEY_STOPPER) as? Runnable)?.run()
+
         val handler = Handler(Looper.getMainLooper())
         var attempts = 0
         var clicksDispatched = 0
         var stopped = false
 
-        fun stop() {
+        val stopRunnable = Runnable {
             stopped = true
             handler.removeCallbacksAndMessages(null)
         }
+        webView.setTag(TAG_KEY_STOPPER, stopRunnable)
+
+        fun stop() = stopRunnable.run()
 
         webView.addOnAttachStateChangeListener(
             object : View.OnAttachStateChangeListener {
