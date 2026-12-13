@@ -67,7 +67,33 @@ class DownloadPreferences(
     fun downloadCacheRenewInterval() = preferenceStore.getInt("download_cache_renew_interval", 1)
     // KMK <--
 
-    // ANZ -->
+       // ANZ -->
     fun remuxSidecarSubtitles() = preferenceStore.getBoolean("pref_remux_sidecar_subtitles", false)
+
+    // Configuración por fuente:
+    // - Hilos: 0 = Usar global (8 por defecto)
+    // - Paralelas: 0 = Usar global (1 por defecto)
+    // - Modo descargador: "default" = Usar global (Interno por defecto), "internal" = Interno, "external" = Externo
+    fun sourceDownloadThreads(sourceId: Long) = preferenceStore.getInt("pref_source_dl_threads_$sourceId", 0)
+    fun sourceConcurrentDownloads(sourceId: Long) = preferenceStore.getInt("pref_source_dl_concurrent_$sourceId", 0)
+    fun sourceDownloaderMode(sourceId: Long) = preferenceStore.getString("pref_source_dl_mode_$sourceId", "default")
+    fun configuredDownloadSources() = preferenceStore.getStringSet("pref_configured_download_sources", emptySet())
+
+    fun effectiveDownloadThreads(sourceId: Long): Int {
+        val custom = sourceDownloadThreads(sourceId).get()
+        return if (custom > 0) custom else downloadThreads().get()
+    }
+
+    fun effectiveConcurrentDownloads(sourceId: Long): Int {
+        val custom = sourceConcurrentDownloads(sourceId).get()
+        return if (custom > 0) custom else concurrentDownloads().get()
+    }
+
+    fun effectiveUseExternalDownloader(sourceId: Long): Boolean {
+        return when (sourceDownloaderMode(sourceId).get()) {
+            "internal" -> false
+            "external" -> true
+            else -> useExternalDownloader().get()
+        }
+    }
     // ANZ <--
-}
