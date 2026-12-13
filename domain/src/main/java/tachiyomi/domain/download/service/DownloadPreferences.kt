@@ -97,3 +97,4 @@ class DownloadPreferences(
         }
     }
     // ANZ <--
+}
