@@ -60,10 +60,13 @@ class HosterLoader {
             val (preferredQuality, preferredAudio) = try {
                 val playerPreferences: PlayerPreferences = Injekt.get()
                 val audioPreferences: AudioPreferences = Injekt.get()
-                playerPreferences.preferredQuality().get() to audioPreferences.preferredAudioLanguages().get()
+                val rawQuality = playerPreferences.preferredQuality().get()
+                val effectiveQuality = if (rawQuality == "off") "" else rawQuality
+                effectiveQuality to audioPreferences.preferredAudioLanguages().get()
             } catch (_: Throwable) {
                 "" to ""
             }
+
 
             hosterFor@for ((hosterIdx, state) in hosterState.withIndex()) {
                 if (state !is HosterState.Ready) continue@hosterFor
