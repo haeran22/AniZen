@@ -67,7 +67,7 @@ object TurnstileAutoClicker {
                         try {
                             if (document.readyState !== 'complete') return 'LOADING';
                             var selectors = [
-                                'iframe[src*="https://cloudflare.com"]',
+                                'iframe[src*="challenges."]',
                                 'iframe[src*="turnstile"]',
                                 '.cf-turnstile iframe',
                                 '#cf-turnstile iframe',
