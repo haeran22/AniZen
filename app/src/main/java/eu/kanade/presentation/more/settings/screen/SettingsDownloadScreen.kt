@@ -501,9 +501,10 @@ object SettingsDownloadScreen : SearchableSettings {
                     pref = threadsPref,
                     title = "Hilos de descarga (Fuente)",
                     subtitle = "0 = Por defecto (8 / Global)",
-                    entries = (listOf(0 to "Por defecto (8 / Global)") + (1..64).map { it to it.toString() }).toPersistentMap(),
+                    entries = (listOf(0 to "Por defecto (8 / Global)") + (1..64).map { it to it.toString() }).toMap().toPersistentMap(),
                     enabled = selectedSourceId > 0L,
                 ),
+
             ),
         )
     }
