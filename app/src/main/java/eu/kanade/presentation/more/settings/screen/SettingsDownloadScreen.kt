@@ -490,11 +490,11 @@ object SettingsDownloadScreen : SearchableSettings {
                     ),
                     enabled = selectedSourceId > 0L,
                 ),
-                Preference.PreferenceItem.ListPreference(
+                  Preference.PreferenceItem.ListPreference(
                     pref = concurrentPref,
                     title = "Descargas paralelas (Fuente)",
                     subtitle = "0 = Por defecto (1 / Global)",
-                    entries = (listOf(0 to "Por defecto (1 / Global)") + (1..16).map { it to it.toString() }).toPersistentMap(),
+                    entries = (listOf(0 to "Por defecto (1 / Global)") + (1..16).map { it to it.toString() }).toMap().toPersistentMap(),
                     enabled = selectedSourceId > 0L,
                 ),
                 Preference.PreferenceItem.ListPreference(
