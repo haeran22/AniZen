@@ -133,13 +133,19 @@ class Downloader(
         }
     }
 
-    private fun calculateDynamicConcurrency(host: String): Int {
+    private fun calculateDynamicConcurrency(host: String, sourceId: Long = -1L): Int {
         if (host.contains("animepahe") || host.contains("sibnet") || host.contains("video.sibnet")) return 1
 
-        val userThreads = preferences.downloadThreads().get().coerceAtLeast(1)
+        val rawThreads = if (sourceId > 0L) {
+            preferences.effectiveDownloadThreads(sourceId)
+        } else {
+            preferences.downloadThreads().get()
+        }
+        val userThreads = rawThreads.coerceAtLeast(1)
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
         return if (activityManager?.isLowRamDevice == true) userThreads.coerceIn(1, 4) else userThreads.coerceIn(1, 64)
     }
+
 
     fun start(): Boolean {
         if (isRunning || queueState.value.isEmpty()) return false
@@ -168,8 +174,9 @@ class Downloader(
         downloaderJob = scope.launch {
             while (isRunning) {
                 // ANZ -->
-                val maxConcurrencyPerSource = preferences.concurrentDownloads().get().coerceAtLeast(1)
-                val maxGlobalConcurrency = (maxConcurrencyPerSource * 4).coerceIn(4, 16)
+                // ANZ -->
+                val defaultConcurrency = preferences.concurrentDownloads().get().coerceAtLeast(1)
+                val maxGlobalConcurrency = (defaultConcurrency * 4).coerceIn(4, 24)
 
                 activeDownloads.entries.removeIf { !it.value.isActive }
 
@@ -182,14 +189,14 @@ class Downloader(
                     if (candidate.status != Download.State.QUEUE || activeDownloads.containsKey(candidate.episode.id)) {
                         false
                     } else {
+                        val sourceLimit = preferences.effectiveConcurrentDownloads(candidate.source.id).coerceAtLeast(1)
                         val activeForSource = queueState.value.count {
                             activeDownloads.containsKey(it.episode.id) && it.source.id == candidate.source.id
                         }
-                        activeForSource < maxConcurrencyPerSource
+                        activeForSource < sourceLimit
                     }
                 }
                 // ANZ <--
-
                 if (download == null) {
                     if (activeDownloads.isEmpty()) break
                     delay(500)
@@ -603,10 +610,13 @@ class Downloader(
                     logcat(LogPriority.WARN, e) { "Subtitles failed but continuing download: ${e.message}" }
                 }
 
-                if (download.changeDownloader) {
+                val useExternalForSource = download.changeDownloader ||
+                    preferences.effectiveUseExternalDownloader(download.source.id)
+                if (useExternalForSource) {
                     val success = externalDownload(download, animeDir, episodeDirname)
                     if (success) return else throw Exception("Could not open external downloader")
                 }
+
 
                               val baseSourceClient = (download.source as? HttpSource)?.client
                 val fastSourceClient = if (baseSourceClient != null) {
@@ -1013,7 +1023,7 @@ class Downloader(
         val isTorrentStream = TorrentServerUtils.isTorrentServerUrl(video.videoUrl)
         val client = if (isTorrentStream) networkHelper.torrentClient else networkHelper.downloadClient
         val host = Uri.parse(video.videoUrl).host ?: ""
-        val threadCount = if (isTorrentStream) 1 else calculateDynamicConcurrency(host)
+        val threadCount = if (isTorrentStream) 1 else calculateDynamicConcurrency(host, download.source.id)
         val headers = getHeaders(video)
 
         var size = download.totalSize
@@ -1331,8 +1341,8 @@ class Downloader(
                 }
                 val videoSegsDone = java.util.concurrent.atomic.AtomicInteger(0)
 
-                // Límite estricto de 4 hilos en disco para evitar picos de RAM y temperatura > 40°C
-                val safeThreads = preferences.downloadThreads().get().coerceIn(1, 64)
+                // Hilos configurados para esta fuente (o 8 por defecto)
+                val safeThreads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 64)
                 download.activeThreads = safeThreads
                 val dispatcher = Dispatchers.IO.limitedParallelism(safeThreads)
 
@@ -1628,8 +1638,9 @@ class Downloader(
         var lastUpdate = System.currentTimeMillis()
 
         val host = Uri.parse(video.videoUrl).host ?: ""
-        val threadCount = calculateDynamicConcurrency(host)
+        val threadCount = calculateDynamicConcurrency(host, download.source.id)
         download.activeThreads = threadCount
+
 
                 coroutineScope {
             repeat(threadCount) {
