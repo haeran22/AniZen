@@ -218,7 +218,8 @@ class CloudflareInterceptor(
                     )
                 }
 
-                override fun onPageFinished(view: WebView, url: String) {
+                   override fun onPageFinished(view: WebView, url: String) {
+                    super.onPageFinished(view, url)
                     fun isCloudFlareBypassed(): Boolean {
                         return cookieManager.get(origRequestUrl.toHttpUrl())
                             .firstOrNull { it.name == "cf_clearance" }
@@ -233,6 +234,7 @@ class CloudflareInterceptor(
                         latch.countDown()
                         return
                     }
+                    TurnstileAutoClicker.attachTo(view)
 
                     val title = (view.title ?: "").lowercase()
                     if (title.contains("just a moment") ||
