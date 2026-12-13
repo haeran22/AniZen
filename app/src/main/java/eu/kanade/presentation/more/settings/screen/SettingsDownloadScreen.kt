@@ -372,54 +372,7 @@ object SettingsDownloadScreen : SearchableSettings {
         )
     }
     
-    @Composable
-    private fun DownloadLimitDialog(
-        initialValue: Int,
-        onDismissRequest: () -> Unit,
-        onValueChanged: (newValue: Int) -> Unit,
-        onConfirm: () -> Unit,
-    ) {
-        AlertDialog(
-            onDismissRequest = onDismissRequest,
-            title = { Text(stringResource(MR.strings.download_speed_limit)) },
-            text = {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .padding(bottom = MaterialTheme.padding.medium)
-                            .fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        OutlinedNumericChooser(
-                            label = stringResource(MR.strings.download_speed_limit),
-                            placeholder = "0",
-                            suffix = "KiB/s",
-                            value = initialValue,
-                            step = 100,
-                            min = 0,
-                            onValueChanged = onValueChanged,
-                        )
-                    }
-                    Text(text = stringResource(MR.strings.download_speed_limit_hint))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissRequest) {
-                    Text(text = stringResource(MR.strings.action_cancel))
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onConfirm()
-                    },
-                ) {
-                    Text(text = stringResource(MR.strings.action_ok))
-                }
-            },
-        )
-    }
+
     @Composable
     private fun getPerSourceDownloaderGroup(
         downloadPreferences: DownloadPreferences,
