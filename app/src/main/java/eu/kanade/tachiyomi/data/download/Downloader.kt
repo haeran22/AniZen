@@ -516,6 +516,53 @@ class Downloader(
             }
         }
     }
+    // ANZ -->
+    private suspend fun resolveMediaFireVideo(video: Video): Video = withContext(Dispatchers.IO) {
+        val url = video.videoUrl
+        if (!url.contains("mediafire.com", ignoreCase = true) ||
+            url.contains("download", ignoreCase = true) && !url.contains("/file/", ignoreCase = true)
+        ) {
+            return@withContext video
+        }
+
+        val req = Request.Builder()
+            .url(url)
+            .headers(getHeaders(video))
+            .build()
+
+        val html = networkHelper.client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("MediaFire HTTP ${resp.code}")
+            resp.body?.string().orEmpty()
+        }
+
+        // 1. Intentar extraer href directo del botón #downloadButton
+        val buttonTag = Regex("""<a[^>]*id=["']downloadButton["'][^>]*>""", RegexOption.IGNORE_CASE)
+            .find(html)?.value.orEmpty()
+
+        val directHref = Regex("""href=["'](https?://[^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(buttonTag)?.groupValues?.getOrNull(1)
+            ?.takeIf { !it.contains("javascript:", ignoreCase = true) && it != "#" }
+
+        // 2. Respaldo: data-scrambled-url en Base64 que usa MediaFire en algunos archivos
+        val scrambledBase64 = Regex("""data-scrambled-url=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(buttonTag)?.groupValues?.getOrNull(1)
+        val unscrambledUrl = scrambledBase64?.let { b64 ->
+            runCatching {
+                String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), Charsets.UTF_8)
+            }.getOrNull()
+        }?.takeIf { it.startsWith("http") }
+
+        // 3. Respaldo general: cualquier enlace https://mediafire.com...
+        val fallbackDirect = Regex("""https?://download\d*\.mediafire\.com/[^"'\s<>]+""", RegexOption.IGNORE_CASE)
+            .find(html)?.value
+
+        val finalDirectUrl = directHref ?: unscrambledUrl ?: fallbackDirect
+            ?: throw IOException("No se pudo extraer el enlace directo de MediaFire")
+
+        logcat(LogPriority.INFO) { "MediaFire resolved direct URL: $finalDirectUrl" }
+        video.copy(videoUrl = finalDirectUrl)
+    }
+    // ANZ <--
 
     private fun detectEngineType(video: Video): String {
         return when {
