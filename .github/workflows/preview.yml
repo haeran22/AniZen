@@ -26,7 +26,7 @@ jobs:
           echo "${{ secrets.PERSONAL_KEYSTORE_BASE64 }}" | base64 --decode > app/anizen.jks
 
       - name: Build Release APK
-        run: ./gradlew assembleRelease -Pinclude-telemetry=false --no-daemon
+        run: ./gradlew assembleRelease -Pinclude-telemetry=false -PversionCode=$((1000 + ${{ github.run_number }})) --no-daemon
         env:
           SIGNING_STORE_PASSWORD: anizen123
           SIGNING_KEY_ALIAS: anizen
