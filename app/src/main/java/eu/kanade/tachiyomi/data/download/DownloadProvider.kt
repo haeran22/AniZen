@@ -115,7 +115,7 @@ class DownloadProvider(
     /**
      * Genera el nombre base estilo Emby: "Nombre del Anime S01E01"
      */
-    fun getEmbyEpisodeBaseName(
+     fun getEmbyEpisodeBaseName(
         anime: Anime,
         episode: Episode,
         seasonOverride: Int? = null,
@@ -135,7 +135,7 @@ class DownloadProvider(
         } else {
             sanitizeEpisodeName(episode.name)
         }
-        val cleanTitle = anime.title.ifBlank { anime.ogTitle }
+        val cleanTitle = anime.ogTitle.ifBlank { anime.title }
         return DiskUtil.buildValidFilename("$cleanTitle $seasonStr$epStr")
     }
 
