@@ -120,7 +120,7 @@ open /* SY <-- */ class NetworkHelper(
             CloudflareInterceptor(context, cookieJar, ::defaultUserAgentProvider),
         )
 
-        // ANZ -->
+               // ANZ -->
         // Pin User-Agent on requests carrying cf_clearance at the wire level
         builder.addNetworkInterceptor { chain ->
             val original = chain.request()
@@ -138,6 +138,7 @@ open /* SY <-- */ class NetworkHelper(
             chain.proceed(req)
         }
         // ANZ <--
+
 
         when (preferences.dohProvider().get()) {
             PREF_DOH_CLOUDFLARE -> builder.dohCloudflare()
@@ -201,13 +202,22 @@ open /* SY <-- */ class NetworkHelper(
          */
         private val solveUaByHost = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+        private fun rootDomain(host: String): String {
+            val parts = host.lowercase().split('.')
+            return if (parts.size >= 2) "${parts[parts.size - 2]}.${parts[parts.size - 1]}" else host.lowercase()
+        }
+
         fun rememberSolveUa(host: String, ua: String?) {
             if (!ua.isNullOrBlank()) {
-                solveUaByHost[host] = ua
+                val clean = ua.trim()
+                solveUaByHost[host.lowercase()] = clean
+                solveUaByHost[rootDomain(host)] = clean
             }
         }
 
-        fun solveUaFor(host: String): String? = solveUaByHost[host]
-        // ANZ <--
-    }
+        fun solveUaFor(host: String): String? {
+            val lower = host.lowercase()
+            return solveUaByHost[lower] ?: solveUaByHost[rootDomain(lower)]
+        }
+
 }
