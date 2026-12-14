@@ -312,17 +312,24 @@ object SettingsDownloadScreen : SearchableSettings {
                     subtitle = "Number of connections per file (for supported sources)",
                     entries = (1..64).associateWith { it.toString() }.toImmutableMap(),
                 ),
-                // ANZ -->
+                   // ANZ -->
                 Preference.PreferenceItem.SwitchPreference(
                     pref = downloadPreferences.remuxSidecarSubtitles(),
                     title = stringResource(AMR.strings.pref_remux_subtitles_title),
                     subtitle = stringResource(AMR.strings.pref_remux_subtitles_summary),
                 ),
+                Preference.PreferenceItem.ListPreference(
+                    pref = downloadPreferences.downloadFolderStructure(),
+                    title = "Estructura de carpetas de descarga",
+                    entries = persistentMapOf(
+                        "flat" to "Plana en carpeta de serie (Nombre S01E01)",
+                        "subfolder" to "Subcarpeta por episodio (Clásico)",
+                    ),
+                ),
                 // ANZ <--
             ),
         )
     }
-
     @Composable
     private fun DownloadLimitDialog(
         initialValue: Int,
@@ -423,6 +430,7 @@ object SettingsDownloadScreen : SearchableSettings {
         val threadsPref = remember(selectedSourceId) { downloadPreferences.sourceDownloadThreads(selectedSourceId) }
         val concurrentPref = remember(selectedSourceId) { downloadPreferences.sourceConcurrentDownloads(selectedSourceId) }
         val modePref = remember(selectedSourceId) { downloadPreferences.sourceDownloaderMode(selectedSourceId) }
+        val folderStructurePref = remember(selectedSourceId) { downloadPreferences.sourceDownloadFolderStructure(selectedSourceId) }
 
         return Preference.PreferenceGroup(
             title = "Configuración por fuente",
@@ -450,15 +458,23 @@ object SettingsDownloadScreen : SearchableSettings {
                     entries = (listOf(0 to "Por defecto (1 / Global)") + (1..16).map { it to it.toString() }).toMap().toPersistentMap(),
                     enabled = selectedSourceId > 0L,
                 ),
-                Preference.PreferenceItem.ListPreference(
+                            Preference.PreferenceItem.ListPreference(
                     pref = threadsPref,
                     title = "Hilos de descarga (Fuente)",
                     subtitle = "0 = Por defecto (8 / Global)",
                     entries = (listOf(0 to "Por defecto (8 / Global)") + (1..64).map { it to it.toString() }).toMap().toPersistentMap(),
                     enabled = selectedSourceId > 0L,
                 ),
-
+                Preference.PreferenceItem.ListPreference(
+                    pref = folderStructurePref,
+                    title = "Estructura de carpetas (Fuente)",
+                    entries = persistentMapOf(
+                        "default" to "Por defecto (Global)",
+                        "flat" to "Plana en carpeta de serie (Nombre S01E01)",
+                        "subfolder" to "Subcarpeta por episodio (Clásico)",
+                    ),
+                    enabled = selectedSourceId > 0L,
+                ),
             ),
         )
     }
-}
