@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.util.system.isOutdated
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.Cookie
@@ -218,7 +219,7 @@ class CloudflareInterceptor(
                     )
                 }
 
-                   override fun onPageFinished(view: WebView, url: String) {
+override fun onPageFinished(view: WebView, url: String) {
     super.onPageFinished(view, url)
 
     fun isCloudFlareBypassed(): Boolean {
@@ -227,16 +228,18 @@ class CloudflareInterceptor(
             .let { it != null && it != oldCookie }
     }
 
-    // ANZ -->
-    if (isCloudFlareBypassed()) {
+    fun markBypassedAndFinish() {
         cloudflareBypassed = true
         NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
         NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
         latch.countDown()
-        return
     }
 
-    TurnstileAutoClicker.attachTo(view)
+    // ANZ -->
+    if (isCloudFlareBypassed()) {
+        markBypassedAndFinish()
+        return
+    }
 
     val title = (view.title ?: "").lowercase()
     if (title.contains("just a moment") ||
@@ -251,15 +254,15 @@ class CloudflareInterceptor(
         challengeFound = true
     }
 
-    // Evita abortar de inmediato si el challenge de Turnstile tarda en renderizarse
+    // Evita lanzar múltiples corrutinas en paralelo si onPageFinished se dispara más de una vez
+    if (solverStarted) return
+    solverStarted = true
+
     CoroutineScope(Dispatchers.Default).launch {
         if (!challengeFound) {
             delay(1500)
             if (isCloudFlareBypassed()) {
-                cloudflareBypassed = true
-                NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
-                NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
-                latch.countDown()
+                markBypassedAndFinish()
                 return@launch
             }
             if (url == origRequestUrl && !challengeFound) {
@@ -268,23 +271,38 @@ class CloudflareInterceptor(
             }
         }
 
-        // Dispatch native touch events through Android pipeline to bypass Turnstile
-        if (CloudflareSolver.solve(view)) {
-            for (i in 0 until 12) {
+        // 1. Intento principal exclusivo con CloudflareSolver (sin interferencias)
+        val primarySolved = CloudflareSolver.solve(view)
+        if (primarySolved) {
+            // CloudflareSolver ya esperó waitForVerification(); damos un margen breve para flush de cookies
+            for (i in 0 until 6) {
                 if (isCloudFlareBypassed()) {
-                    cloudflareBypassed = true
-                    NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
-                    NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
-                    latch.countDown()
+                    markBypassedAndFinish()
                     return@launch
                 }
                 delay(500)
             }
         }
+
+        // 2. Respaldo: si CloudflareSolver falló o no obtuvo cf_clearance, activar TurnstileAutoClicker
+        if (!isCloudFlareBypassed()) {
+            withContext(Dispatchers.Main) {
+                TurnstileAutoClicker.attachTo(view)
+            }
+            for (i in 0 until 16) {
+                if (isCloudFlareBypassed()) {
+                    markBypassedAndFinish()
+                    return@launch
+                }
+                delay(500)
+            }
+        }
+
         latch.countDown()
     }
     // ANZ <--
 }
+
 
 
                 // ANZ -->
@@ -375,7 +393,7 @@ class CloudflareInterceptor(
         )
 
         try {
-            latch.awaitFor30Seconds()
+            latch.await(45, java.util.concurrent.TimeUnit.SECONDS)
         } finally {
             pollTimer.cancel()
         }
