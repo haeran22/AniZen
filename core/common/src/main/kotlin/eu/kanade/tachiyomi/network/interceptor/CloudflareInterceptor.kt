@@ -486,7 +486,6 @@ override fun onPageFinished(view: WebView, url: String) {
             throw CloudflareBypassException()
         }
     }
-}
 
 private val ERROR_CODES = listOf(403, 503)
 private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
