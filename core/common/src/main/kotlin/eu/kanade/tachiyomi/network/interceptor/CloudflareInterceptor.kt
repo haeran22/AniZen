@@ -441,6 +441,83 @@ override fun onPageFinished(view: WebView, url: String) {
                                     // ANZ -->
                                     NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
                                     NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
+                override fun onReceivedHttpError( // ANZ
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?,
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        if (errorResponse?.statusCode in ERROR_CODES) {
+                            // Found the Cloudflare challenge page.
+                            challengeFound = true
+                        }
+                    }
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (request.isForMainFrame) {
+                        // Network error occurred on main frame, unlock thread.
+                        latch.countDown()
+                    }
+                }
+                // ANZ <--
+            }
+
+            webview?.loadUrl(origRequestUrl, headers)
+        }
+        val pollTimer = java.util.Timer()
+        pollTimer.schedule(
+            object : java.util.TimerTask() {
+                override fun run() {
+                    val webViewCookies = android.webkit.CookieManager.getInstance()
+                        .getCookie(origRequestUrl)
+                        .orEmpty()
+                    val hasClearance = webViewCookies.contains("cf_clearance=") &&
+                        (oldCookie == null || !webViewCookies.contains("cf_clearance=${oldCookie.value}"))
+
+                    if (hasClearance) {
+                        cloudflareBypassed = true
+                        // ANZ -->
+                        NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
+                        NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
+                        // ANZ <--
+                        latch.countDown()
+                        pollTimer.cancel()
+                        return
+                    }
+
+                    executor.execute {
+                        webview?.evaluateJavascript(
+                            """
+                        (function() {
+                            try {
+                                var href = (document.location && document.location.href) || '';
+                                if (href === '' || href === 'about:blank') return 'wait';
+                                if (document.readyState !== 'interactive' && document.readyState !== 'complete') return 'wait';
+                                var t = (document.title || '').toLowerCase();
+                                if (t === '' || t.indexOf('attention required') !== -1 || t.indexOf('access denied') !== -1) return 'wait';
+                                if (t.indexOf('just a moment') !== -1 || t.indexOf('un instant') !== -1 ||
+                                    t.indexOf('einen moment') !== -1 || t.indexOf('un momento') !== -1 ||
+                                    t.indexOf('один момент') !== -1 || t.indexOf('checking your browser') !== -1) return 'wait';
+                                if (document.querySelector('#challenge-running, #challenge-stage, #cf-challenge-running, .cf-browser-verification, #turnstile-wrapper, #cf-please-wait, script[src*="challenge-platform"], iframe[src*="https://cloudflare.com"]')) return 'wait';
+                                if (!document.body || document.body.children.length === 0) return 'wait';
+                                return 'ok';
+                            } catch (e) { return 'wait'; }
+                        })()
+                            """.trimIndent(),
+                        ) { state ->
+                            if (state == "\"ok\"") {
+                                val currentWvCookies = android.webkit.CookieManager.getInstance()
+                                    .getCookie(origRequestUrl)
+                                    .orEmpty()
+                                val solvedWithCookie = currentWvCookies.contains("cf_clearance=") &&
+                                    (oldCookie == null || !currentWvCookies.contains("cf_clearance=${oldCookie.value}"))
+
+                                if (solvedWithCookie) {
+                                    cloudflareBypassed = true
+                                    // ANZ -->
+                                    NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
+                                    NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
                                     // ANZ <--
                                     latch.countDown()
                                     pollTimer.cancel()
@@ -450,8 +527,10 @@ override fun onPageFinished(view: WebView, url: String) {
                     }
                 }
             },
-            0L,
+            1500L,
             1000L,
+        )
+
         )
 
         try {
