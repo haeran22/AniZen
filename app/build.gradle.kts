@@ -47,11 +47,13 @@ android {
 
     compileSdk = 36
 
-    defaultConfig {
+       defaultConfig {
         applicationId = "app.anizen"
 
-        versionCode = 835
-        versionName = "0.5.335"
+        val customVersionCode = project.findProperty("versionCode")?.toString()?.toIntOrNull()
+        versionCode = customVersionCode ?: 835
+        versionName = if (customVersionCode != null) "0.5.$customVersionCode" else "0.5.335"
+
 
         manifestPlaceholders["author"] = "@salmanbappi"
 
