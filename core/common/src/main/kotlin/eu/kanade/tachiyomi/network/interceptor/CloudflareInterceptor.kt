@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.network.interceptor
 
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import android.content.Context
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -115,7 +117,25 @@ val newRequest = request.newBuilder()
                 }
                 .build()
 
-            return chain.proceed(retryRequest)
+                        val retryResponse = chain.proceed(retryRequest)
+
+            if (retryResponse.code in ERROR_CODES && request.method.equals("GET", ignoreCase = true)) {
+                retryResponse.close()
+                val htmlBody = fetchHtmlViaWebView(newRequest, cleanUserAgent)
+                if (!htmlBody.isNullOrBlank()) {
+                    return Response.Builder()
+                        .request(retryRequest)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(htmlBody.toResponseBody("text/html; charset=utf-8".toMediaType()))
+                        .build()
+                }
+                throw CloudflareBypassException()
+            }
+
+            return retryResponse
+
         }
 
         // Because OkHttp's enqueue only handles IOExceptions, wrap the exception so that
@@ -475,6 +495,108 @@ if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
 
             throw CloudflareBypassException()
         }
+            private fun fetchHtmlViaWebView(request: Request, cleanUserAgent: String): String? {
+        val latch = CountDownLatch(1)
+        var resultHtml: String? = null
+        var webview: WebView? = null
+        var attachedToWindow = false
+        var parentView: android.view.ViewGroup? = null
+        val targetUrl = request.url.toString()
+        val headers = parseHeaders(request.headers)
+
+        executor.execute {
+            val activity = ActivityTracker.activeActivity?.get()
+            val webViewContext = activity ?: context
+            val dm = webViewContext.resources.displayMetrics
+            val screenW = dm.widthPixels.coerceAtLeast(720)
+            val screenH = dm.heightPixels.coerceAtLeast(1280)
+
+            val wv = createWebView(request, webViewContext).apply {
+                layoutParams = android.view.ViewGroup.LayoutParams(screenW, screenH)
+                measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(screenW, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(screenH, android.view.View.MeasureSpec.EXACTLY),
+                )
+                layout(0, 0, screenW, screenH)
+                settings.userAgentString = cleanUserAgent
+                android.webkit.CookieManager.getInstance().apply {
+                    setAcceptCookie(true)
+                    setAcceptThirdPartyCookies(this@apply, true)
+                }
+                alpha = 1.0f
+                onResume()
+                resumeTimers()
+            }
+            webview = wv
+
+            if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+                try {
+                    parentView = activity.findViewById(android.R.id.content) as? android.view.ViewGroup
+                    parentView?.addView(wv, 0, android.view.ViewGroup.LayoutParams(screenW, screenH))
+                    attachedToWindow = true
+                } catch (_: Exception) {}
+            }
+
+            wv.webViewClient = object : WebViewClient() {
+                private var extractScheduled = false
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    super.onPageFinished(view, url)
+                    if (extractScheduled) return
+                    extractScheduled = true
+
+                    CoroutineScope(Dispatchers.Main).launch {
+                        for (i in 0 until 30) {
+                            val title = (view.title ?: "").lowercase()
+                            val isChallenge = title.isBlank() ||
+                                title.contains("just a moment") ||
+                                title.contains("un momento") ||
+                                title.contains("attention required") ||
+                                title.contains("checking your browser")
+
+                            if (!isChallenge) {
+                                view.evaluateJavascript("document.documentElement.outerHTML") { raw ->
+                                    if (!raw.isNullOrBlank() && raw != "null") {
+                                        resultHtml = try {
+                                            org.json.JSONTokener(raw).nextValue() as? String
+                                        } catch (_: Exception) {
+                                            raw.removeSurrounding("\"").replace("\\u003C", "<").replace("\\n", "\n").replace("\\\"", "\"")
+                                        }
+                                        latch.countDown()
+                                    }
+                                }
+                                return@launch
+                            }
+                            delay(500)
+                        }
+                        latch.countDown()
+                    }
+                }
+            }
+
+            wv.loadUrl(targetUrl, headers)
+        }
+
+        try {
+            latch.await(25, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            executor.execute {
+                webview?.run {
+                    if (attachedToWindow) {
+                        try {
+                            parentView?.removeView(this)
+                        } catch (_: Exception) {}
+                    }
+                    stopLoading()
+                    destroy()
+                }
+                android.webkit.CookieManager.getInstance().flush()
+            }
+        }
+
+        return resultHtml
+    }
+
     }
 }
 
