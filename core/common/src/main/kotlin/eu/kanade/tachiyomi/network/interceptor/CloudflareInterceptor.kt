@@ -404,6 +404,7 @@ override fun onPageFinished(view: WebView, url: String) {
             }
 
             webview?.run {
+                TurnstileAutoClicker.detachFrom(this)
                 if (attachedToWindow) {
                     try {
                         parentView?.removeView(this)
