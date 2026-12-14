@@ -212,15 +212,19 @@ class CloudflareInterceptor(
             )
               // ANZ <--
 
-            if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+                        if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                 try {
                     parentView = activity.findViewById(android.R.id.content) as? android.view.ViewGroup
-                    parentView?.addView(createdWebView, 0, android.view.ViewGroup.LayoutParams(screenW, screenH))
+                    createdWebView.alpha = 0.01f
+                    createdWebView.isClickable = false
+                    createdWebView.isFocusable = false
+                    parentView?.addView(createdWebView, android.view.ViewGroup.LayoutParams(screenW, screenH))
                     attachedToWindow = true
                 } catch (e: Exception) {
                     // Fallback to detached view
                 }
             }
+
 
 
             createdWebView.webViewClient = object : WebViewClient() {
