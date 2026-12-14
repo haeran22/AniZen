@@ -511,7 +511,8 @@ if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
             val screenW = dm.widthPixels.coerceAtLeast(720)
             val screenH = dm.heightPixels.coerceAtLeast(1280)
 
-            val wv = createWebView(request, webViewContext).apply {
+            val wv = createWebView(request, webViewContext)
+            wv.apply {
                 layoutParams = android.view.ViewGroup.LayoutParams(screenW, screenH)
                 measure(
                     android.view.View.MeasureSpec.makeMeasureSpec(screenW, android.view.View.MeasureSpec.EXACTLY),
@@ -521,11 +522,13 @@ if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                 settings.userAgentString = cleanUserAgent
                 android.webkit.CookieManager.getInstance().apply {
                     setAcceptCookie(true)
-                    setAcceptThirdPartyCookies(this@apply, true)
+                    setAcceptThirdPartyCookies(wv, true)
                 }
                 alpha = 1.0f
                 onResume()
                 resumeTimers()
+            }
+
             }
             webview = wv
 
