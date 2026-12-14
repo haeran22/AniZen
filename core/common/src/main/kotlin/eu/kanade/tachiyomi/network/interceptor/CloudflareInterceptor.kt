@@ -558,7 +558,17 @@ if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                                 title.contains("checking your browser")
 
                             if (!isChallenge) {
-                                view.evaluateJavascript("document.documentElement.outerHTML") { raw ->
+                                // Esperar a que termine cualquier redirección post-Cloudflare y haya contenido real
+                                delay(1500)
+                                view.evaluateJavascript(
+                                    """
+                                    (function() {
+                                        if (document.readyState !== 'complete') return null;
+                                        if (!document.body || document.body.innerText.trim().length < 200) return null;
+                                        return document.documentElement.outerHTML;
+                                    })()
+                                    """.trimIndent(),
+                                ) { raw ->
                                     if (!raw.isNullOrBlank() && raw != "null") {
                                         resultHtml = try {
                                             org.json.JSONTokener(raw).nextValue() as? String
@@ -568,12 +578,13 @@ if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                                         latch.countDown()
                                     }
                                 }
-                                return@launch
+                                // Si aún estaba cargando el body (< 200 chars), el bucle sigue esperando 500ms más
                             }
                             delay(500)
                         }
                         latch.countDown()
                     }
+
                 }
             }
 
