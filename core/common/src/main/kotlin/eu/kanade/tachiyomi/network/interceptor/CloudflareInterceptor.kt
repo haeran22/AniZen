@@ -81,7 +81,7 @@ class CloudflareInterceptor(
             }
             val cleanUserAgent = cleanUserAgent(originalUserAgent)
 
-            val newRequest = request.newBuilder()
+                       val newRequest = request.newBuilder()
                 .header("User-Agent", cleanUserAgent)
                 .apply {
                     addClientHints(this, cleanUserAgent)
@@ -90,8 +90,29 @@ class CloudflareInterceptor(
 
             resolveWithWebView(newRequest, oldCookie, cleanUserAgent)
 
-            return chain.proceed(newRequest)
+            val freshCookies = android.webkit.CookieManager.getInstance()
+                .getCookie(newRequest.url.toString())
+                .orEmpty()
+
+            if (freshCookies.isNotBlank()) {
+                cookieManager.saveFromResponse(
+                    newRequest.url,
+                    freshCookies.split(";").mapNotNull { okhttp3.Cookie.parse(newRequest.url, it.trim()) },
+                )
+            }
+
+            val retryRequest = if (freshCookies.isNotBlank()) {
+                newRequest.newBuilder()
+                    .header("Cookie", freshCookies)
+                    .build()
+            } else {
+                newRequest
+            }
+
+            return chain.proceed(retryRequest)
+
         }
+
         // Because OkHttp's enqueue only handles IOExceptions, wrap the exception so that
         // we don't crash the entire app
         catch (e: CloudflareBypassException) {
@@ -186,12 +207,18 @@ class CloudflareInterceptor(
                 },
                 "anizen",
             )
-            // ANZ <--
+              // ANZ <--
 
             if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                 try {
                     parentView = activity.findViewById(android.R.id.content) as? android.view.ViewGroup
-                    parentView?.addView(createdWebView, 0, android.view.ViewGroup.LayoutParams(1080, 1920))
+                    parentView?.addView(createdWebView, 0, android.view.ViewGroup.LayoutParams(screenW, screenH))
+                    attachedToWindow = true
+                } catch (e: Exception) {
+                    // Fallback to detached view
+                }
+            }
+
                     attachedToWindow = true
                 } catch (e: Exception) {
                     // Fallback to detached view
@@ -236,13 +263,15 @@ class CloudflareInterceptor(
 override fun onPageFinished(view: WebView, url: String) {
     super.onPageFinished(view, url)
 
-    fun isCloudFlareBypassed(): Boolean {
-        return cookieManager.get(origRequestUrl.toHttpUrl())
-            .firstOrNull { it.name == "cf_clearance" }
-            .let { it != null && it != oldCookie }
+     fun isCloudFlareBypassed(): Boolean {
+        val wvCookies = android.webkit.CookieManager.getInstance()
+            .getCookie(origRequestUrl)
+            .orEmpty()
+        return wvCookies.contains("cf_clearance=") &&
+            (oldCookie == null || !wvCookies.contains("cf_clearance=${oldCookie.value}"))
     }
 
-    fun markBypassedAndFinish() {
+        fun markBypassedAndFinish() {
         cloudflareBypassed = true
         NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
         NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
@@ -263,7 +292,9 @@ override fun onPageFinished(view: WebView, url: String) {
         title.contains("un momento") ||
         title.contains("один момент") ||
         title.contains("un instante") ||
-        title.contains("checking your browser")
+        title.contains("checking your browser") ||
+        title.contains("security check") ||
+        title.isBlank()
     ) {
         challengeFound = true
     }
@@ -273,23 +304,19 @@ override fun onPageFinished(view: WebView, url: String) {
     solverStarted = true
 
     CoroutineScope(Dispatchers.Default).launch {
-        if (!challengeFound) {
-            delay(1500)
+        // Espera breve inicial por si Cloudflare Managed Challenge resuelve solo en < 2s
+        for (i in 0 until 4) {
             if (isCloudFlareBypassed()) {
                 markBypassedAndFinish()
                 return@launch
             }
-            if (url == origRequestUrl && !challengeFound) {
-                latch.countDown()
-                return@launch
-            }
+            delay(500)
         }
 
-        // 1. Intento principal exclusivo con CloudflareSolver (sin interferencias)
+        // 1. Intento principal exclusivo con CloudflareSolver
         val primarySolved = CloudflareSolver.solve(view)
         if (primarySolved) {
-            // CloudflareSolver ya esperó waitForVerification(); damos un margen breve para flush de cookies
-            for (i in 0 until 6) {
+            for (i in 0 until 8) {
                 if (isCloudFlareBypassed()) {
                     markBypassedAndFinish()
                     return@launch
@@ -298,12 +325,12 @@ override fun onPageFinished(view: WebView, url: String) {
             }
         }
 
-        // 2. Respaldo: si CloudflareSolver falló o no obtuvo cf_clearance, activar TurnstileAutoClicker
+        // 2. Respaldo: activar TurnstileAutoClicker si aún no hay cf_clearance
         if (!isCloudFlareBypassed()) {
             withContext(Dispatchers.Main) {
                 TurnstileAutoClicker.attachTo(view)
             }
-            for (i in 0 until 16) {
+            for (i in 0 until 20) {
                 if (isCloudFlareBypassed()) {
                     markBypassedAndFinish()
                     return@launch
@@ -312,11 +339,23 @@ override fun onPageFinished(view: WebView, url: String) {
             }
         }
 
-        latch.countDown()
+        // 3. Verificación final: si la página cargó el contenido real sin reto activo aunque no emita cookie
+        val pageClear = withContext(Dispatchers.Main) {
+            val t = (view.title ?: "").lowercase()
+            t.isNotBlank() &&
+                !t.contains("just a moment") &&
+                !t.contains("un momento") &&
+                !t.contains("attention required") &&
+                !t.contains("checking your browser")
+        }
+        if (isCloudFlareBypassed() || pageClear) {
+            markBypassedAndFinish()
+        } else {
+            latch.countDown()
+        }
     }
     // ANZ <--
 }
-
 
 
                 // ANZ -->
@@ -347,14 +386,17 @@ override fun onPageFinished(view: WebView, url: String) {
 
             webview?.loadUrl(origRequestUrl, headers)
         }
-
         val pollTimer = java.util.Timer()
         pollTimer.schedule(
             object : java.util.TimerTask() {
                 override fun run() {
-                    val currentCookie = cookieManager.get(origRequestUrl.toHttpUrl())
-                        .firstOrNull { it.name == "cf_clearance" }
-                    if (currentCookie != null && currentCookie != oldCookie) {
+                    val webViewCookies = android.webkit.CookieManager.getInstance()
+                        .getCookie(origRequestUrl)
+                        .orEmpty()
+                    val hasClearance = webViewCookies.contains("cf_clearance=") &&
+                        (oldCookie == null || !webViewCookies.contains("cf_clearance=${oldCookie.value}"))
+
+                    if (hasClearance) {
                         cloudflareBypassed = true
                         // ANZ -->
                         NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
@@ -386,9 +428,13 @@ override fun onPageFinished(view: WebView, url: String) {
                             """.trimIndent(),
                         ) { state ->
                             if (state == "\"ok\"") {
-                                val current = cookieManager.get(origRequestUrl.toHttpUrl())
-                                    .firstOrNull { it.name == "cf_clearance" }
-                                if (current != null && current != oldCookie) {
+                                val currentWvCookies = android.webkit.CookieManager.getInstance()
+                                    .getCookie(origRequestUrl)
+                                    .orEmpty()
+                                val solvedWithCookie = currentWvCookies.contains("cf_clearance=") &&
+                                    (oldCookie == null || !currentWvCookies.contains("cf_clearance=${oldCookie.value}"))
+
+                                if (solvedWithCookie || !challengeFound) {
                                     cloudflareBypassed = true
                                     // ANZ -->
                                     NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
