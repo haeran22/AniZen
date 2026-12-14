@@ -219,57 +219,73 @@ class CloudflareInterceptor(
                 }
 
                    override fun onPageFinished(view: WebView, url: String) {
-                    super.onPageFinished(view, url)
-                    fun isCloudFlareBypassed(): Boolean {
-                        return cookieManager.get(origRequestUrl.toHttpUrl())
-                            .firstOrNull { it.name == "cf_clearance" }
-                            .let { it != null && it != oldCookie }
-                    }
+    super.onPageFinished(view, url)
 
-                    // ANZ -->
-                    if (isCloudFlareBypassed()) {
-                        cloudflareBypassed = true
-                        NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
-                        NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
-                        latch.countDown()
-                        return
-                    }
-                    TurnstileAutoClicker.attachTo(view)
+    fun isCloudFlareBypassed(): Boolean {
+        return cookieManager.get(origRequestUrl.toHttpUrl())
+            .firstOrNull { it.name == "cf_clearance" }
+            .let { it != null && it != oldCookie }
+    }
 
-                    val title = (view.title ?: "").lowercase()
-                    if (title.contains("just a moment") ||
-                        title.contains("attention required") ||
-                        title.contains("un instant") ||
-                        title.contains("einen moment") ||
-                        title.contains("un momento") ||
-                        title.contains("один момент")
-                    ) {
-                        challengeFound = true
-                    }
+    // ANZ -->
+    if (isCloudFlareBypassed()) {
+        cloudflareBypassed = true
+        NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
+        NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
+        latch.countDown()
+        return
+    }
 
-                    if (url == origRequestUrl && !challengeFound) {
-                        // The first request didn't return the challenge, abort.
-                        latch.countDown()
-                        return
-                    }
+    TurnstileAutoClicker.attachTo(view)
 
-                    // Dispatch native touch events through Android pipeline to bypass Turnstile
-                    CoroutineScope(Dispatchers.Default).launch {
-                        if (CloudflareSolver.solve(view)) {
-                            for (i in 0 until 10) {
-                                if (isCloudFlareBypassed()) {
-                                    cloudflareBypassed = true
-                                    NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
-                                    NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
-                                    latch.countDown()
-                                    return@launch
-                                }
-                                delay(500)
-                            }
-                        }
-                    }
-                    // ANZ <--
+    val title = (view.title ?: "").lowercase()
+    if (title.contains("just a moment") ||
+        title.contains("attention required") ||
+        title.contains("un instant") ||
+        title.contains("einen moment") ||
+        title.contains("un momento") ||
+        title.contains("один момент") ||
+        title.contains("un instante") ||
+        title.contains("checking your browser")
+    ) {
+        challengeFound = true
+    }
+
+    // Evita abortar de inmediato si el challenge de Turnstile tarda en renderizarse
+    CoroutineScope(Dispatchers.Default).launch {
+        if (!challengeFound) {
+            delay(1500)
+            if (isCloudFlareBypassed()) {
+                cloudflareBypassed = true
+                NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
+                NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
+                latch.countDown()
+                return@launch
+            }
+            if (url == origRequestUrl && !challengeFound) {
+                latch.countDown()
+                return@launch
+            }
+        }
+
+        // Dispatch native touch events through Android pipeline to bypass Turnstile
+        if (CloudflareSolver.solve(view)) {
+            for (i in 0 until 12) {
+                if (isCloudFlareBypassed()) {
+                    cloudflareBypassed = true
+                    NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
+                    NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
+                    latch.countDown()
+                    return@launch
                 }
+                delay(500)
+            }
+        }
+        latch.countDown()
+    }
+    // ANZ <--
+}
+
 
                 // ANZ -->
                 override fun onReceivedHttpError( // ANZ
