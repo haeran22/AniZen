@@ -82,12 +82,10 @@ class CloudflareInterceptor(
             }
             val cleanUserAgent = cleanUserAgent(systemUa)
 
-            val newRequest = request.newBuilder()
-                .header("User-Agent", cleanUserAgent)
-                .apply {
-                    addClientHints(this, cleanUserAgent)
-                }
-                .build()
+val newRequest = request.newBuilder()
+    .header("User-Agent", cleanUserAgent)
+    .build()
+
 
             resolveWithWebView(newRequest, oldCookie, cleanUserAgent)
 
@@ -346,11 +344,12 @@ if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                                 !t.contains("attention required") &&
                                 !t.contains("checking your browser")
                         }
-                        if (isCloudFlareBypassed()) {
-                                markBypassedAndFinish()
-                        } else {
-                                latch.countDown()
-                        }
+ if (isCloudFlareBypassed()) {
+    markBypassedAndFinish()
+} else {
+    latch.countDown()
+}
+
 
                     }
                 }
