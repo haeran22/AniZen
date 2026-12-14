@@ -531,8 +531,6 @@ override fun onPageFinished(view: WebView, url: String) {
             1000L,
         )
 
-        )
-
         try {
             latch.await(45, java.util.concurrent.TimeUnit.SECONDS)
         } finally {
