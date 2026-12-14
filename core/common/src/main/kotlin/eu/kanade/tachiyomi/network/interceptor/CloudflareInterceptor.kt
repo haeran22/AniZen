@@ -465,6 +465,7 @@ override fun onPageFinished(view: WebView, url: String) {
 
             webview?.loadUrl(origRequestUrl, headers)
         }
+     }
         val pollTimer = java.util.Timer()
         pollTimer.schedule(
             object : java.util.TimerTask() {
