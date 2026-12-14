@@ -219,11 +219,6 @@ class CloudflareInterceptor(
                 }
             }
 
-                    attachedToWindow = true
-                } catch (e: Exception) {
-                    // Fallback to detached view
-                }
-            }
 
             createdWebView.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
