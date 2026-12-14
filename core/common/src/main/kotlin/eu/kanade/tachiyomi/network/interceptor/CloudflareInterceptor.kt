@@ -149,7 +149,8 @@ class CloudflareInterceptor(
             val screenW = dm.widthPixels.coerceAtLeast(720)
             val screenH = dm.heightPixels.coerceAtLeast(1280)
 
-            val createdWebView = createWebView(originalRequest, webViewContext).apply {
+                      val createdWebView = createWebView(originalRequest, webViewContext).apply {
+                val wv = this
                 layoutParams = android.view.ViewGroup.LayoutParams(screenW, screenH)
                 measure(
                     android.view.View.MeasureSpec.makeMeasureSpec(screenW, android.view.View.MeasureSpec.EXACTLY),
@@ -161,7 +162,7 @@ class CloudflareInterceptor(
                 settings.userAgentString = cleanUserAgent
                 android.webkit.CookieManager.getInstance().apply {
                     setAcceptCookie(true)
-                    setAcceptThirdPartyCookies(this@apply, true)
+                    setAcceptThirdPartyCookies(wv, true)
                 }
                 // Render visible to pass Cloudflare Turnstile anti-clickjacking opacity checks
                 alpha = 1.0f
@@ -171,6 +172,7 @@ class CloudflareInterceptor(
                 onResume()
                 resumeTimers()
             }
+
 
             webview = createdWebView
 
