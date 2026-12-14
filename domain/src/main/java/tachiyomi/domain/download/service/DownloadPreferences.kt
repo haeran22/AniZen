@@ -96,5 +96,16 @@ class DownloadPreferences(
             else -> useExternalDownloader().get()
         }
     }
+
+    fun downloadFolderStructure() = preferenceStore.getString("pref_download_folder_structure", "flat")
+    fun sourceDownloadFolderStructure(sourceId: Long) = preferenceStore.getString("pref_source_dl_folder_structure_$sourceId", "default")
+
+    fun effectiveUseSubfolderStructure(sourceId: Long): Boolean {
+        return when (sourceDownloadFolderStructure(sourceId).get()) {
+            "flat" -> false
+            "subfolder" -> true
+            else -> downloadFolderStructure().get() == "subfolder"
+        }
+    }
     // ANZ <--
 }
