@@ -516,13 +516,15 @@ class Downloader(
             }
         }
     }
-    // ANZ -->
-       private suspend fun resolveMediaFireVideo(video: Video): Video = withContext(Dispatchers.IO) {
-        val url = video.videoUrl
+      // ANZ -->
+    private suspend fun resolveMediaFireVideo(video: Video): Video = withContext(Dispatchers.IO) {
+        val rawUrl = video.videoUrl.trim()
+        val url = if (rawUrl.startsWith("//")) "https:$rawUrl" else rawUrl
+
         if (!url.contains("mediafire.com", ignoreCase = true) ||
             (url.contains("download", ignoreCase = true) && !url.contains("/file/", ignoreCase = true))
         ) {
-            return@withContext video
+            return@withContext if (url != video.videoUrl) video.copy(videoUrl = url) else video
         }
 
         val cleanUserAgent = video.headers?.get("User-Agent")
@@ -540,11 +542,11 @@ class Downloader(
             resp.body?.string().orEmpty()
         }
 
-        // 1. Extraer href directo del botón #downloadButton
+        // 1. Extraer href directo del botón #downloadButton (soporta http/https o //)
         val buttonTag = Regex("""<a[^>]*id=["']downloadButton["'][^>]*>""", RegexOption.IGNORE_CASE)
             .find(html)?.value.orEmpty()
 
-        val directHref = Regex("""href=["'](https?://[^"']+)["']""", RegexOption.IGNORE_CASE)
+        val directHref = Regex("""href=["']((?:https?:)?//[^"']+)["']""", RegexOption.IGNORE_CASE)
             .find(buttonTag)?.groupValues?.getOrNull(1)
             ?.takeIf { !it.contains("javascript:", ignoreCase = true) && it != "#" }
 
@@ -555,15 +557,18 @@ class Downloader(
             runCatching {
                 String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), Charsets.UTF_8)
             }.getOrNull()
-        }?.takeIf { it.startsWith("http") }
+        }?.takeIf { it.startsWith("http") || it.startsWith("//") }
 
-        // 3. Respaldo general: cualquier enlace https://download*about:sanitized...
-        val fallbackDirect = Regex("""https?://download\d*\.mediafire\.com/[^"'\s<>]+""", RegexOption.IGNORE_CASE)
+        // 3. Respaldo general: cualquier enlace download*.mediafire.com
+        val fallbackDirect = Regex("""(?:https?:)?//download\d*\.mediafire\.com/[^"'\s<>]+""", RegexOption.IGNORE_CASE)
             .find(html)?.value
 
-        val finalDirectUrl = (directHref ?: unscrambledUrl ?: fallbackDirect)
+        val extracted = (directHref ?: unscrambledUrl ?: fallbackDirect)
             ?.replace("&amp;", "&")
+            ?.trim()
             ?: throw IOException("No se pudo extraer el enlace directo de MediaFire")
+
+        val finalDirectUrl = if (extracted.startsWith("//")) "https:$extracted" else extracted
 
         val cleanHeaders = Headers.Builder()
             .add("User-Agent", cleanUserAgent)
@@ -576,7 +581,6 @@ class Downloader(
             headers = cleanHeaders,
         )
     }
-
     // ANZ <--
 
     private fun detectEngineType(video: Video): String {
