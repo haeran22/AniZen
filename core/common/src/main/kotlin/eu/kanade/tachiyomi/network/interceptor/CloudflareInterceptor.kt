@@ -493,9 +493,11 @@ if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                 context.toast(MR.strings.information_webview_outdated, Toast.LENGTH_LONG)
             }
 
-            throw CloudflareBypassException()
+                       throw CloudflareBypassException()
         }
-            private fun fetchHtmlViaWebView(request: Request, cleanUserAgent: String): String? {
+    }
+
+    private fun fetchHtmlViaWebView(request: Request, cleanUserAgent: String): String? {
         val latch = CountDownLatch(1)
         var resultHtml: String? = null
         var webview: WebView? = null
@@ -527,8 +529,6 @@ if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                 alpha = 1.0f
                 onResume()
                 resumeTimers()
-            }
-
             }
             webview = wv
 
@@ -598,8 +598,6 @@ if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
         }
 
         return resultHtml
-    }
-
     }
 }
 
