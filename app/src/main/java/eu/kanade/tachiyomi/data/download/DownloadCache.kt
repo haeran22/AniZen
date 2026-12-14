@@ -173,10 +173,9 @@ class DownloadCache(
                     null
                 }
 
-                val matched = (
+        val matched = (
                     epTag != null && snapshot.any { entry ->
-                        val hasSeasonEp = Regex("""(?i)\bS\d+$epTag(?:\b|\.|_|-|\s|$)""").containsMatchIn(entry)
-                        hasSeasonEp && candidateTitles.any { t -> entry.startsWith(t, ignoreCase = true) }
+                        Regex("""(?i)(?:^|\b|\s|_|-)S\d+$epTag(?:\b|\.|_|-|\s|$)""").containsMatchIn(entry)
                     }
                     ) ||
                     candidateTitles.any { t -> provider.getEpisodeFileBaseName(t, episodeName) in snapshot } ||
