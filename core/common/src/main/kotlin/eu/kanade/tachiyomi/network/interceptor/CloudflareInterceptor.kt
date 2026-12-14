@@ -134,8 +134,10 @@ class CloudflareInterceptor(
         var parentView: android.view.ViewGroup? = null
 
         var challengeFound = false
+        var solverStarted = false
         var cloudflareBypassed = false
         var isWebViewOutdated = false
+
 
         val origRequestUrl = originalRequest.url.toString()
         val headers = parseHeaders(originalRequest.headers)
