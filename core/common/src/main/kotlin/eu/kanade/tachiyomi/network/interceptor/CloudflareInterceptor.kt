@@ -35,13 +35,16 @@ class CloudflareInterceptor(
 
     private val executor = ContextCompat.getMainExecutor(context)
 
-    override fun shouldIntercept(response: Response): Boolean {
+      override fun shouldIntercept(response: Response): Boolean {
         // ANZ -->
-        val isChallenge = response.header("cf-mitigated") == "challenge"
-        val isCloudflare = response.header("Server") in SERVER_CHECK
+        val isChallenge = response.header("cf-mitigated").equals("challenge", ignoreCase = true)
+        val serverHeader = response.header("Server")?.lowercase()
+        val isCloudflare = serverHeader != null && (
+            serverHeader.contains("cloudflare") ||
+                response.header("cf-ray") != null
+            ) || response.header("cf-ray") != null
         val isErrorCode = response.code in ERROR_CODES
-        return (isChallenge && (isCloudflare || response.header("Server") == null)) ||
-            (isErrorCode && isCloudflare)
+        return isChallenge || (isErrorCode && isCloudflare)
         // ANZ <--
     }
 
