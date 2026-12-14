@@ -1816,7 +1816,7 @@ class Downloader(
             }
             UniFile.fromFile(finalFile)!!
         }
-    } // <--- Añade esta llave de cierre aquí
+    } 
 
     private fun isPackageInstalled(packageName: String): Boolean {
 
