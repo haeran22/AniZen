@@ -936,7 +936,6 @@ class Downloader(
         }
     }
     // ANZ <--
-
     private suspend fun finalizeDownload(
         download: Download,
         videoFile: UniFile,
@@ -948,7 +947,15 @@ class Downloader(
         download.progress = 0
         notifyProgress(download)
 
-        // Nombre plano estilo Emby: "Nombre del Anime S01E01"
+        val useSubfolder = preferences.effectiveUseSubfolderStructure(download.source.id)
+        val targetDir = if (useSubfolder) {
+            publicDir.createDirectory(filename)
+                ?: throw IOException("Could not create episode directory: $filename")
+        } else {
+            publicDir
+        }
+
+        // Nombre estilo Emby: "Nombre del Anime S01E01"
         val baseTitle = provider.getEmbyEpisodeBaseName(download.anime, download.episode)
         val finalExt = overrideExt ?: if (
             download.video?.videoUrl?.contains(".mp4") == true &&
@@ -960,7 +967,7 @@ class Downloader(
         }
         val finalName = "$baseTitle.$finalExt"
 
-        val existingFile = publicDir.findFile(finalName)
+        val existingFile = targetDir.findFile(finalName)
         val isAlreadyAtDestination = (existingFile != null && existingFile.uri == videoFile.uri) ||
             (
                 existingFile != null &&
@@ -973,14 +980,14 @@ class Downloader(
             existingFile?.delete()
 
             val localSource = getLocalFile(videoFile)
-            val localDestDir = if (publicDir.uri.scheme == "file") getLocalFile(publicDir) else null
+            val localDestDir = if (targetDir.uri.scheme == "file") getLocalFile(targetDir) else null
 
             if (localSource != null && localDestDir != null) {
                 val localDestFile = File(localDestDir, finalName)
                 if (!localSource.renameTo(localDestFile)) {
                     copyUniFile(
                         videoFile,
-                        publicDir.createFile(finalName)
+                        targetDir.createFile(finalName)
                             ?: throw IOException("Could not create destination file: $finalName"),
                         download,
                     )
@@ -988,15 +995,14 @@ class Downloader(
             } else {
                 copyUniFile(
                     videoFile,
-                    publicDir.createFile(finalName)
+                    targetDir.createFile(finalName)
                         ?: throw IOException("Could not create destination file: $finalName"),
                     download,
                 )
             }
         }
 
-        // Copiar subtítulos externos planos directamente en la carpeta raíz del anime:
-        // "Nombre del Anime S01E01.es.srt"
+        // Copiar subtítulos externos
         val videoFilename = DiskUtil.buildValidFilename(download.episode.name)
         val sandboxDir = getLocalFile(videoFile)?.parentFile ?: File(context.getExternalFilesDir("downloads"), filename)
         sandboxDir.listFiles()?.forEach { file ->
@@ -1009,8 +1015,8 @@ class Downloader(
             ) {
                 val subSuffix = file.name.removePrefix(videoFilename)
                 val targetSubName = "$baseTitle$subSuffix"
-                publicDir.findFile(targetSubName)?.delete()
-                val subFile = publicDir.createFile(targetSubName)
+                targetDir.findFile(targetSubName)?.delete()
+                val subFile = targetDir.createFile(targetSubName)
                 if (subFile != null) {
                     file.inputStream().use { input ->
                         subFile.openOutputStream().use { output ->
@@ -1034,7 +1040,8 @@ class Downloader(
         store.remove(download)
         notifier.dismissProgress(download)
 
-        cache.addEpisode(finalName, animeDir, download.anime)
+        val cacheEntryName = if (useSubfolder) filename else finalName
+        cache.addEpisode(cacheEntryName, animeDir, download.anime)
     }
 
     private suspend fun copyUniFile(source: UniFile, dest: UniFile, download: Download) {
