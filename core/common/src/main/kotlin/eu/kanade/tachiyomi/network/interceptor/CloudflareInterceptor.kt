@@ -464,34 +464,30 @@ override fun onPageFinished(view: WebView, url: String) {
 
 
                 // ANZ -->
-                override fun onReceivedHttpError( // ANZ
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    errorResponse: WebResourceResponse?,
-                ) {
-                    if (request?.isForMainFrame == true) {
-                        if (errorResponse?.statusCode in ERROR_CODES) {
-                            // Found the Cloudflare challenge page.
-                            challengeFound = true
-                        } else {
-                            // Unlock thread, the challenge wasn't found.
-                            latch.countDown()
-                        }
-                    }
-                }
+             override fun onReceivedHttpError( // ANZ
+                 view: WebView?,
+                 request: WebResourceRequest?,
+                 errorResponse: WebResourceResponse?,
+             ) {
+                 if (request?.isForMainFrame == true) {
+                     if (errorResponse?.statusCode in ERROR_CODES) {
+                         challengeFound = true
+                     }
+                 }
+             }
 
-                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame) {
-                        // Network error occurred on main frame, unlock thread.
-                        latch.countDown()
-                    }
-                }
-                // ANZ <--
-            }
+             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                 if (request.isForMainFrame) {
+                     latch.countDown()
+                 }
+             }
+             // ANZ <--
+         }
 
-            webview?.loadUrl(origRequestUrl, headers)
-        }
-        val pollTimer = java.util.Timer()
+         webview?.loadUrl(origRequestUrl, headers)
+     }
+
+     val pollTimer = java.util.Timer()
         pollTimer.schedule(
             object : java.util.TimerTask() {
                 override fun run() {
