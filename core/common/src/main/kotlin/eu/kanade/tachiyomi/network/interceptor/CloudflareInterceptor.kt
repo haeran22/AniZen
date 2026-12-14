@@ -346,11 +346,12 @@ if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                                 !t.contains("attention required") &&
                                 !t.contains("checking your browser")
                         }
-                        if (isCloudFlareBypassed() || pageClear) {
-                            markBypassedAndFinish()
+                        if (isCloudFlareBypassed()) {
+                                markBypassedAndFinish()
                         } else {
-                            latch.countDown()
+                                latch.countDown()
                         }
+
                     }
                 }
 
