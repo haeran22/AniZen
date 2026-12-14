@@ -345,7 +345,8 @@ object CloudflareSolver { // ANZ
     @Suppress("DEPRECATION")
     private suspend fun dispatchTouchEvent(webView: WebView, iframe: IframeInfo) {
         withContext(Dispatchers.Main) {
-            val scale = webView.scale
+            val density = webView.resources.displayMetrics.density
+            val scale = if (webView.scale > 1.01f) webView.scale else density
             val cssX = iframe.left + CHECKBOX_OFFSET_X_CSS
             val cssY = iframe.top + if (iframe.height > 80f) 32.5f else (iframe.height / 2f)
             val viewX = cssX * scale
