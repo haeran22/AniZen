@@ -75,14 +75,12 @@ class CloudflareInterceptor(
             android.webkit.CookieManager.getInstance().flush()
             // ANZ <--
 
-            val originalUserAgent = request.header("User-Agent") ?: run {
-                try {
-                    android.webkit.WebSettings.getDefaultUserAgent(context)
-                } catch (e: Exception) {
-                    defaultUserAgentProvider()
-                }
+            val systemUa = try {
+                android.webkit.WebSettings.getDefaultUserAgent(context)
+            } catch (e: Exception) {
+                request.header("User-Agent") ?: defaultUserAgentProvider()
             }
-            val cleanUserAgent = cleanUserAgent(originalUserAgent)
+            val cleanUserAgent = cleanUserAgent(systemUa)
 
             val newRequest = request.newBuilder()
                 .header("User-Agent", cleanUserAgent)
@@ -104,16 +102,24 @@ class CloudflareInterceptor(
                 )
             }
 
-            val retryRequest = if (freshCookies.isNotBlank()) {
-                newRequest.newBuilder()
-                    .header("Cookie", freshCookies)
-                    .build()
-            } else {
-                newRequest
-            }
+                       val retryRequest = newRequest.newBuilder()
+                .apply {
+                    if (freshCookies.isNotBlank()) {
+                        header("Cookie", freshCookies)
+                    }
+                    header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+                    header("Accept-Language", "en-US,en;q=0.9")
+                    header("Upgrade-Insecure-Requests", "1")
+                    header("Sec-Fetch-Dest", "document")
+                    header("Sec-Fetch-Mode", "navigate")
+                    header("Sec-Fetch-Site", "none")
+                    header("Sec-Fetch-User", "?1")
+                }
+                .build()
 
             return chain.proceed(retryRequest)
         }
+
         // Because OkHttp's enqueue only handles IOExceptions, wrap the exception so that
         // we don't crash the entire app
         catch (e: CloudflareBypassException) {
@@ -208,18 +214,17 @@ class CloudflareInterceptor(
             )
             // ANZ <--
 
-            if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
-                try {
-                    parentView = activity.findViewById(android.R.id.content) as? android.view.ViewGroup
-                    createdWebView.alpha = 0.01f
-                    createdWebView.isClickable = false
-                    createdWebView.isFocusable = false
-                    parentView?.addView(createdWebView, android.view.ViewGroup.LayoutParams(screenW, screenH))
-                    attachedToWindow = true
-                } catch (e: Exception) {
-                    // Fallback to detached view
-                }
-            }
+if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+    try {
+        parentView = activity.findViewById(android.R.id.content) as? android.view.ViewGroup
+        createdWebView.alpha = 1.0f
+        parentView?.addView(createdWebView, 0, android.view.ViewGroup.LayoutParams(screenW, screenH))
+        attachedToWindow = true
+    } catch (e: Exception) {
+        // Fallback to detached view
+    }
+}
+
 
             createdWebView.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
@@ -307,7 +312,9 @@ class CloudflareInterceptor(
                             delay(500)
                         }
 
-                        val primarySolved = CloudflareSolver.solve(view)
+                      val primarySolved = withContext(Dispatchers.Main) {
+                        CloudflareSolver.solve(view)
+                        }
                         if (primarySolved) {
                             for (i in 0 until 8) {
                                 if (isCloudFlareBypassed()) {
