@@ -147,27 +147,39 @@ class DownloadCache(
 
         renewCache()
 
-        val sourceDir = rootDownloadsDir.sourceDirs[sourceId]
+            val sourceDir = rootDownloadsDir.sourceDirs[sourceId]
         if (sourceDir != null) {
-            val animeDir = sourceDir.animeDirs[provider.getAnimeDirName(animeTitle)]
+            val requestedKey = provider.getAnimeDirName(animeTitle)
+            val animeDir = sourceDir.animeDirs[requestedKey]
+                ?: sourceDir.animeDirs.entries.firstOrNull { (key, _) ->
+                    key.equals(requestedKey, ignoreCase = true)
+                }?.value
             if (animeDir != null) {
                 // ANZ -->
                 val snapshot = synchronized(animeDir) { animeDir.episodeDirs.toSet() }
-                val embyPrefix = if (episodeNumber >= 0.0) {
+                val actualFolderTitle = animeDir.dir?.name ?: requestedKey
+                val candidateTitles = listOf(requestedKey, actualFolderTitle).distinct()
+
+                val epTag = if (episodeNumber >= 0.0) {
                     val whole = kotlin.math.floor(episodeNumber).toInt()
-                    val epTag = String.format(java.util.Locale.US, "E%02d", whole)
-                    "${provider.getAnimeDirName(animeTitle)} S" to epTag
+                    val frac = episodeNumber - whole
+                    if (frac > 0.001) {
+                        val decimalPart = String.format(java.util.Locale.US, "%.2f", episodeNumber).substringAfter('.').trimEnd('0')
+                        String.format(java.util.Locale.US, "E%02d.%s", whole, decimalPart)
+                    } else {
+                        String.format(java.util.Locale.US, "E%02d", whole)
+                    }
                 } else {
                     null
                 }
 
                 val matched = (
-                    embyPrefix != null && snapshot.any { entry ->
-                        entry.startsWith(embyPrefix.first, ignoreCase = true) &&
-                            entry.contains(embyPrefix.second, ignoreCase = true)
+                    epTag != null && snapshot.any { entry ->
+                        val hasSeasonEp = Regex("""(?i)\bS\d+$epTag(?:\b|\.|_|-|\s|$)""").containsMatchIn(entry)
+                        hasSeasonEp && candidateTitles.any { t -> entry.startsWith(t, ignoreCase = true) }
                     }
                     ) ||
-                    provider.getEpisodeFileBaseName(animeTitle, episodeName) in snapshot ||
+                    candidateTitles.any { t -> provider.getEpisodeFileBaseName(t, episodeName) in snapshot } ||
                     provider.getValidEpisodeDirNames(
                         episodeName,
                         episodeScanlator,
@@ -179,7 +191,9 @@ class DownloadCache(
                         if (Regex("""(?i)S\d+E\d+""").containsMatchIn(dirName)) {
                             false
                         } else {
-                            parseEpisodeNumberFromDir(animeTitle, dirName, episodeScanlator) == episodeNumber
+                            candidateTitles.any { t ->
+                                parseEpisodeNumberFromDir(t, dirName, episodeScanlator) == episodeNumber
+                            }
                         }
                     }
                 }
