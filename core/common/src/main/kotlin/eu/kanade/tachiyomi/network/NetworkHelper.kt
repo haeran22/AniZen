@@ -215,9 +215,10 @@ open /* SY <-- */ class NetworkHelper(
             }
         }
 
-        fun solveUaFor(host: String): String? {
+                fun solveUaFor(host: String): String? {
             val lower = host.lowercase()
             return solveUaByHost[lower] ?: solveUaByHost[rootDomain(lower)]
         }
-
+        // ANZ <--
+    }
 }
