@@ -14,9 +14,9 @@ import eu.kanade.tachiyomi.util.system.isOutdated
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
@@ -35,7 +35,7 @@ class CloudflareInterceptor(
 
     private val executor = ContextCompat.getMainExecutor(context)
 
-      override fun shouldIntercept(response: Response): Boolean {
+    override fun shouldIntercept(response: Response): Boolean {
         // ANZ -->
         val isChallenge = response.header("cf-mitigated").equals("challenge", ignoreCase = true)
         val serverHeader = response.header("Server")?.lowercase()
@@ -84,7 +84,7 @@ class CloudflareInterceptor(
             }
             val cleanUserAgent = cleanUserAgent(originalUserAgent)
 
-                       val newRequest = request.newBuilder()
+            val newRequest = request.newBuilder()
                 .header("User-Agent", cleanUserAgent)
                 .apply {
                     addClientHints(this, cleanUserAgent)
@@ -113,9 +113,7 @@ class CloudflareInterceptor(
             }
 
             return chain.proceed(retryRequest)
-
         }
-
         // Because OkHttp's enqueue only handles IOExceptions, wrap the exception so that
         // we don't crash the entire app
         catch (e: CloudflareBypassException) {
@@ -162,7 +160,6 @@ class CloudflareInterceptor(
         var cloudflareBypassed = false
         var isWebViewOutdated = false
 
-
         val origRequestUrl = originalRequest.url.toString()
         val headers = parseHeaders(originalRequest.headers)
 
@@ -173,7 +170,7 @@ class CloudflareInterceptor(
             val screenW = dm.widthPixels.coerceAtLeast(720)
             val screenH = dm.heightPixels.coerceAtLeast(1280)
 
-                      val createdWebView = createWebView(originalRequest, webViewContext).apply {
+            val createdWebView = createWebView(originalRequest, webViewContext).apply {
                 val wv = this
                 layoutParams = android.view.ViewGroup.LayoutParams(screenW, screenH)
                 measure(
@@ -197,7 +194,6 @@ class CloudflareInterceptor(
                 resumeTimers()
             }
 
-
             webview = createdWebView
 
             // ANZ -->
@@ -210,9 +206,9 @@ class CloudflareInterceptor(
                 },
                 "anizen",
             )
-              // ANZ <--
+            // ANZ <--
 
-                        if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+            if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                 try {
                     parentView = activity.findViewById(android.R.id.content) as? android.view.ViewGroup
                     createdWebView.alpha = 0.01f
@@ -224,8 +220,6 @@ class CloudflareInterceptor(
                     // Fallback to detached view
                 }
             }
-
-
 
             createdWebView.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
@@ -262,94 +256,6 @@ class CloudflareInterceptor(
                     )
                 }
 
-override fun onPageFinished(view: WebView, url: String) {
-    super.onPageFinished(view, url)
-
-     fun isCloudFlareBypassed(): Boolean {
-        val wvCookies = android.webkit.CookieManager.getInstance()
-            .getCookie(origRequestUrl)
-            .orEmpty()
-        return wvCookies.contains("cf_clearance=") &&
-            (oldCookie == null || !wvCookies.contains("cf_clearance=${oldCookie.value}"))
-    }
-
-        fun markBypassedAndFinish() {
-        cloudflareBypassed = true
-        NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
-        NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
-        latch.countDown()
-    }
-
-    // ANZ -->
-    if (isCloudFlareBypassed()) {
-        markBypassedAndFinish()
-        return
-    }
-
-    val title = (view.title ?: "").lowercase()
-    if (title.contains("just a moment") ||
-        title.contains("attention required") ||
-        title.contains("un instant") ||
-        title.contains("einen moment") ||
-        title.contains("un momento") ||
-        title.contains("один момент") ||
-        title.contains("un instante") ||
-        title.contains("checking your browser") ||
-        title.contains("security check") ||
-        title.isBlank()
-    ) {
-        challengeFound = true
-    }
-
-    // Evita lanzar múltiples corrutinas en paralelo si onPageFinished se dispara más de una vez
-    if (solverStarted) return
-    solverStarted = true
-
-    CoroutineScope(Dispatchers.Default).launch {
-        // Espera breve inicial por si Cloudflare Managed Challenge resuelve solo en < 2s
-        for (i in 0 until 4) {
-            if (isCloudFlareBypassed()) {
-                markBypassedAndFinish()
-                return@launch
-            }
-            delay(500)
-        }
-
-        // 1. Intento principal exclusivo con CloudflareSolver
-        val primarySolved = CloudflareSolver.solve(view)
-        if (primarySolved) {
-            for (i in 0 until 8) {
-                if (isCloudFlareBypassed()) {
-                    markBypassedAndFinish()
-                    return@launch
-                }
-                delay(500)
-            }
-        }
-
-        // 2. Respaldo: activar TurnstileAutoClicker si aún no hay cf_clearance
-        if (!isCloudFlareBypassed()) {
-            withContext(Dispatchers.Main) {
-                TurnstileAutoClicker.attachTo(view)
-            }
-            for (i in 0 until 20) {
-                if (isCloudFlareBypassed()) {
-                    markBypassedAndFinish()
-                    return@launch
-                }
-                delay(500)
-            }
-        }
-
-        // 3. Verificación final: si la página cargó el contenido real sin reto activo aunque no emita cookie
-        val pageClear = withContext(Dispatchers.Main) {
-            val t = (view.title ?: "").lowercase()
-            t.isNotBlank() &&
-                !t.contains("just a moment") &&
-                !t.contains("un momento") &&
-                !t.contains("attention required") &&
-                !t.contains("checking your browser")
-        
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
 
@@ -441,7 +347,7 @@ override fun onPageFinished(view: WebView, url: String) {
                     }
                 }
 
-                          override fun onReceivedHttpError( // ANZ
+                override fun onReceivedHttpError( // ANZ
                     view: WebView?,
                     request: WebResourceRequest?,
                     errorResponse: WebResourceResponse?,
@@ -463,8 +369,6 @@ override fun onPageFinished(view: WebView, url: String) {
 
             webview?.loadUrl(origRequestUrl, headers)
         }
-
-            
         val pollTimer = java.util.Timer()
         pollTimer.schedule(
             object : java.util.TimerTask() {
@@ -554,17 +458,18 @@ override fun onPageFinished(view: WebView, url: String) {
             }
             android.webkit.CookieManager.getInstance().flush()
         }
-     // Throw exception if we failed to bypass Cloudflare
-     if (!cloudflareBypassed) {
-         // Prompt user to update WebView if it seems too outdated
-         if (isWebViewOutdated) {
-             context.toast(MR.strings.information_webview_outdated, Toast.LENGTH_LONG)
-         }
 
-         throw CloudflareBypassException()
-     }
- }
+        // Throw exception if we failed to bypass Cloudflare
+        if (!cloudflareBypassed) {
+            // Prompt user to update WebView if it seems too outdated
+            if (isWebViewOutdated) {
+                context.toast(MR.strings.information_webview_outdated, Toast.LENGTH_LONG)
+            }
 
+            throw CloudflareBypassException()
+        }
+    }
+}
 
 private val ERROR_CODES = listOf(403, 503)
 private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
@@ -574,7 +479,6 @@ private val COOKIE_NAMES = listOf("cf_clearance")
 private const val SOLVE_GRACE_MS = 90_000L // ANZ
 // ANZ <--
 
-// Hoisted out of the interceptor body: these previously recompiled on every request.
 private val ANIYOMI_USER_AGENT_REGEX = Regex("\\s+Aniyomi/\\S+", RegexOption.IGNORE_CASE)
 private val ANIZEN_USER_AGENT_REGEX = Regex("\\s+AniZen/\\S+", RegexOption.IGNORE_CASE)
 private val TACHIYOMI_USER_AGENT_REGEX = Regex("\\s+Tachiyomi/\\S+", RegexOption.IGNORE_CASE)
