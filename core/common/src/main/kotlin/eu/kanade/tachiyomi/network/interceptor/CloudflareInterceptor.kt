@@ -350,13 +350,116 @@ override fun onPageFinished(view: WebView, url: String) {
                 !t.contains("attention required") &&
                 !t.contains("checking your browser")
         }
-        if (isCloudFlareBypassed() || pageClear) {
-            markBypassedAndFinish()
-        } else {
-            latch.countDown()
-        }
-    }
-    // ANZ <--
+                override fun onPageFinished(view: WebView, url: String) {
+                    super.onPageFinished(view, url)
+
+                    fun isCloudFlareBypassed(): Boolean {
+                        val wvCookies = android.webkit.CookieManager.getInstance()
+                            .getCookie(origRequestUrl)
+                            .orEmpty()
+                        return wvCookies.contains("cf_clearance=") &&
+                            (oldCookie == null || !wvCookies.contains("cf_clearance=${oldCookie.value}"))
+                    }
+
+                    fun markBypassedAndFinish() {
+                        cloudflareBypassed = true
+                        NetworkHelper.lastSolveAtMs = System.currentTimeMillis()
+                        NetworkHelper.rememberSolveUa(origRequestUrl.toHttpUrl().host, cleanUserAgent)
+                        latch.countDown()
+                    }
+
+                    // ANZ -->
+                    if (isCloudFlareBypassed()) {
+                        markBypassedAndFinish()
+                        return
+                    }
+
+                    val title = (view.title ?: "").lowercase()
+                    if (title.contains("just a moment") ||
+                        title.contains("attention required") ||
+                        title.contains("un instant") ||
+                        title.contains("einen moment") ||
+                        title.contains("un momento") ||
+                        title.contains("один момент") ||
+                        title.contains("un instante") ||
+                        title.contains("checking your browser") ||
+                        title.contains("security check") ||
+                        title.isBlank()
+                    ) {
+                        challengeFound = true
+                    }
+
+                    if (solverStarted) return
+                    solverStarted = true
+
+                    CoroutineScope(Dispatchers.Default).launch {
+                        for (i in 0 until 4) {
+                            if (isCloudFlareBypassed()) {
+                                markBypassedAndFinish()
+                                return@launch
+                            }
+                            delay(500)
+                        }
+
+                        val primarySolved = CloudflareSolver.solve(view)
+                        if (primarySolved) {
+                            for (i in 0 until 8) {
+                                if (isCloudFlareBypassed()) {
+                                    markBypassedAndFinish()
+                                    return@launch
+                                }
+                                delay(500)
+                            }
+                        }
+
+                        if (!isCloudFlareBypassed()) {
+                            withContext(Dispatchers.Main) {
+                                TurnstileAutoClicker.attachTo(view)
+                            }
+                            for (i in 0 until 20) {
+                                if (isCloudFlareBypassed()) {
+                                    markBypassedAndFinish()
+                                    return@launch
+                                }
+                                delay(500)
+                            }
+                        }
+
+                        val pageClear = withContext(Dispatchers.Main) {
+                            val t = (view.title ?: "").lowercase()
+                            t.isNotBlank() &&
+                                !t.contains("just a moment") &&
+                                !t.contains("un momento") &&
+                                !t.contains("attention required") &&
+                                !t.contains("checking your browser")
+                        }
+                        if (isCloudFlareBypassed() || pageClear) {
+                            markBypassedAndFinish()
+                        } else {
+                            latch.countDown()
+                        }
+                    }
+                }
+
+                override fun onReceivedHttpError( // ANZ
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?,
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        if (errorResponse?.statusCode in ERROR_CODES) {
+                            challengeFound = true
+                        }
+                    }
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (request.isForMainFrame) {
+                        latch.countDown()
+                    }
+                }
+                // ANZ <--
+
 }
 
 
@@ -565,7 +668,6 @@ override fun onPageFinished(view: WebView, url: String) {
             throw CloudflareBypassException()
         }
     }
-}
 private val ERROR_CODES = listOf(403, 503)
 private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
 private val COOKIE_NAMES = listOf("cf_clearance")
