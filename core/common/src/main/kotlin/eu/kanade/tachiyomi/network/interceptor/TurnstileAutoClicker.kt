@@ -16,8 +16,12 @@ object TurnstileAutoClicker {
     private const val MAX_CLICKS = 3
     private const val TAG_KEY_STOPPER = 0x5455524E // "TURN"
 
+    fun detachFrom(webView: WebView?) {
+        (webView?.getTag(TAG_KEY_STOPPER) as? Runnable)?.run()
+    }
+
     fun attachTo(webView: WebView) {
-        (webView.getTag(TAG_KEY_STOPPER) as? Runnable)?.run()
+        detachFrom(webView)
 
         // Ensure offscreen WebView has non-zero layout bounds so touch events hit valid coordinates
         if (webView.width <= 0 || webView.height <= 0) {
@@ -102,46 +106,50 @@ object TurnstileAutoClicker {
                     })();
                 """.trimIndent()
 
-                webView.evaluateJavascript(jsProbe) { rawResult ->
-                    if (stopped) return@evaluateJavascript
+                runCatching {
+                    webView.evaluateJavascript(jsProbe) { rawResult ->
+                        if (stopped) return@evaluateJavascript
 
-                    val cleaned = rawResult?.trim('"')?.trim().orEmpty()
-                    if (cleaned == "SOLVED") {
-                        stop()
-                        return@evaluateJavascript
-                    }
+                        val cleaned = rawResult?.trim('"')?.trim().orEmpty()
+                        if (cleaned == "SOLVED") {
+                            stop()
+                            return@evaluateJavascript
+                        }
 
-                    if (cleaned.isNotEmpty() && cleaned != "null" && cleaned != "LOADING") {
-                        val parts = cleaned.split(',')
-                        if (parts.size == 4) {
-                            val left = parts[0].toFloatOrNull()
-                            val top = parts[1].toFloatOrNull()
-                            val width = parts[2].toFloatOrNull()
-                            val height = parts[3].toFloatOrNull()
+                        if (cleaned.isNotEmpty() && cleaned != "null" && cleaned != "LOADING") {
+                            val parts = cleaned.split(',')
+                            if (parts.size == 4) {
+                                val left = parts[0].toFloatOrNull()
+                                val top = parts[1].toFloatOrNull()
+                                val width = parts[2].toFloatOrNull()
+                                val height = parts[3].toFloatOrNull()
 
-                            if (left != null && top != null && width != null && height != null) {
-                                val scale = webView.resources.displayMetrics.density
-                                val checkboxOffsetPx = 28f * scale
-                                val jitterX = Random.nextFloat() * 6f - 3f
-                                val jitterY = Random.nextFloat() * 6f - 3f
+                                if (left != null && top != null && width != null && height != null) {
+                                    val scale = webView.resources.displayMetrics.density
+                                    val checkboxOffsetPx = 28f * scale
+                                    val jitterX = Random.nextFloat() * 6f - 3f
+                                    val jitterY = Random.nextFloat() * 6f - 3f
 
-                                val maxW = (webView.width - 1).coerceAtLeast(1).toFloat()
-                                val maxH = (webView.height - 1).coerceAtLeast(1).toFloat()
+                                    val maxW = (webView.width - 1).coerceAtLeast(1).toFloat()
+                                    val maxH = (webView.height - 1).coerceAtLeast(1).toFloat()
 
-                                val tapX = ((left * scale) + checkboxOffsetPx + jitterX).coerceIn(1f, maxW)
-                                val tapY = (((top + height / 2f) * scale) + jitterY).coerceIn(1f, maxH)
+                                    val tapX = ((left * scale) + checkboxOffsetPx + jitterX).coerceIn(1f, maxW)
+                                    val tapY = (((top + height / 2f) * scale) + jitterY).coerceIn(1f, maxH)
 
-                                dispatchNativeTap(webView, handler, tapX, tapY)
-                                clicksDispatched++
+                                    dispatchNativeTap(webView, handler, tapX, tapY) { stopped }
+                                    clicksDispatched++
+                                }
                             }
                         }
-                    }
 
-                    if (!stopped && attempts < MAX_ATTEMPTS && clicksDispatched < MAX_CLICKS) {
-                        handler.postDelayed(this, POLL_INTERVAL_MS)
-                    } else {
-                        stop()
+                        if (!stopped && attempts < MAX_ATTEMPTS && clicksDispatched < MAX_CLICKS) {
+                            handler.postDelayed(this, POLL_INTERVAL_MS)
+                        } else {
+                            stop()
+                        }
                     }
+                }.onFailure {
+                    stop()
                 }
             }
         }
@@ -154,6 +162,7 @@ object TurnstileAutoClicker {
         handler: Handler,
         x: Float,
         y: Float,
+        isStopped: () -> Boolean,
     ) {
         val downTime = SystemClock.uptimeMillis()
         val downEvent = MotionEvent.obtain(
@@ -164,7 +173,7 @@ object TurnstileAutoClicker {
             y,
             0,
         )
-        webView.dispatchTouchEvent(downEvent)
+        runCatching { webView.dispatchTouchEvent(downEvent) }
         downEvent.recycle()
 
         val holdDelay = Random.nextLong(45L, 86L)
@@ -179,7 +188,9 @@ object TurnstileAutoClicker {
                     y,
                     0,
                 )
-                webView.dispatchTouchEvent(upEvent)
+                if (!isStopped()) {
+                    runCatching { webView.dispatchTouchEvent(upEvent) }
+                }
                 upEvent.recycle()
             },
             holdDelay,
