@@ -349,7 +349,7 @@ override fun onPageFinished(view: WebView, url: String) {
                 !t.contains("un momento") &&
                 !t.contains("attention required") &&
                 !t.contains("checking your browser")
-        }
+        
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
 
@@ -441,7 +441,7 @@ override fun onPageFinished(view: WebView, url: String) {
                     }
                 }
 
-                override fun onReceivedHttpError( // ANZ
+                          override fun onReceivedHttpError( // ANZ
                     view: WebView?,
                     request: WebResourceRequest?,
                     errorResponse: WebResourceResponse?,
@@ -459,33 +459,11 @@ override fun onPageFinished(view: WebView, url: String) {
                     }
                 }
                 // ANZ <--
+            }
 
-}
+            webview?.loadUrl(origRequestUrl, headers)
+        }
 
-
-                // ANZ -->
-             override fun onReceivedHttpError( // ANZ
-                 view: WebView?,
-                 request: WebResourceRequest?,
-                 errorResponse: WebResourceResponse?,
-             ) {
-                 if (request?.isForMainFrame == true) {
-                     if (errorResponse?.statusCode in ERROR_CODES) {
-                         challengeFound = true
-                     }
-                 }
-             }
-
-             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                 if (request.isForMainFrame) {
-                     latch.countDown()
-                 }
-             }
-             // ANZ <--
-         }
-
-         webview?.loadUrl(origRequestUrl, headers)
-     }
             
         val pollTimer = java.util.Timer()
         pollTimer.schedule(
@@ -576,17 +554,17 @@ override fun onPageFinished(view: WebView, url: String) {
             }
             android.webkit.CookieManager.getInstance().flush()
         }
-                // Throw exception if we failed to bypass Cloudflare
-        if (!cloudflareBypassed) {
-            // Prompt user to update WebView if it seems too outdated
-            if (isWebViewOutdated) {
-                context.toast(MR.strings.information_webview_outdated, Toast.LENGTH_LONG)
-            }
+     // Throw exception if we failed to bypass Cloudflare
+     if (!cloudflareBypassed) {
+         // Prompt user to update WebView if it seems too outdated
+         if (isWebViewOutdated) {
+             context.toast(MR.strings.information_webview_outdated, Toast.LENGTH_LONG)
+         }
 
-            throw CloudflareBypassException()
-        }
-    }
-}
+         throw CloudflareBypassException()
+     }
+ }
+
 
 private val ERROR_CODES = listOf(403, 503)
 private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
