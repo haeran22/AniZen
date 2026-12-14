@@ -465,7 +465,7 @@ object SettingsDownloadScreen : SearchableSettings {
                     entries = (listOf(0 to "Por defecto (8 / Global)") + (1..64).map { it to it.toString() }).toMap().toPersistentMap(),
                     enabled = selectedSourceId > 0L,
                 ),
-                Preference.PreferenceItem.ListPreference(
+                                Preference.PreferenceItem.ListPreference(
                     pref = folderStructurePref,
                     title = "Estructura de carpetas (Fuente)",
                     entries = persistentMapOf(
@@ -478,3 +478,4 @@ object SettingsDownloadScreen : SearchableSettings {
             ),
         )
     }
+}
