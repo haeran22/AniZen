@@ -1376,6 +1376,7 @@ class Downloader(
                 }
 
                 val keyCache = mutableMapOf<String, String>()
+                val mapCache = mutableMapOf<String, String>()
                 val segmentUrls = mutableListOf<Pair<Int, String>>()
                 val rewrittenLines = mutableListOf<String>()
                 var segIndex = 0
@@ -1396,6 +1397,21 @@ class Downloader(
                         } else {
                             rewrittenLines.add(rawLine)
                         }
+                    } else if (line.startsWith("#EXT-X-MAP") && line.contains("URI=\"")) {
+                        val uriMatch = Regex("""URI="([^"]+)"""").find(line)
+                        if (uriMatch != null) {
+                            val origMapUri = uriMatch.groupValues[1]
+                            val fullMapUrl = resolveUrl(playlistUrl, origMapUri)
+                            val localMapPath = mapCache.getOrPut(fullMapUrl) {
+                                val mapFile = File(hlsDir, "init_${mapCache.size}.mp4")
+                                downloadToFile(fullMapUrl, mapFile)
+                                totalDownloadedBytes.add(mapFile.length())
+                                mapFile.absolutePath
+                            }
+                            rewrittenLines.add(line.replace("""URI="$origMapUri"""", """URI="$localMapPath""""))
+                        } else {
+                            rewrittenLines.add(rawLine)
+                        }
                     } else if (line.isNotEmpty() && !line.startsWith("#")) {
                         val fullSegUrl = resolveUrl(playlistUrl, line)
                         val segName = "seg_%05d.ts".format(segIndex)
@@ -1406,6 +1422,7 @@ class Downloader(
                         rewrittenLines.add(rawLine)
                     }
                 }
+
 
                 val localM3u8 = File(hlsDir, "local_playlist.m3u8")
                 localM3u8.writeText(rewrittenLines.joinToString("\n"), Charsets.UTF_8)
