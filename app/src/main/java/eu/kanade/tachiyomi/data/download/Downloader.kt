@@ -823,21 +823,120 @@ class Downloader(
     }
 
     // ANZ -->
-    private suspend fun remuxSidecars(
+       private suspend fun remuxSidecars(
         download: Download,
         videoFile: UniFile,
         sandboxDir: File,
         videoFilename: String,
     ): RemuxResult? {
-        if (!preferences.remuxSidecarSubtitles().get()) return null
-        val source = getLocalFile(videoFile)?.takeIf { it.length() > 0L }
-        val subtitles = collectSidecarSubtitles(sandboxDir, videoFilename)
-        return if (source != null && subtitles.isNotEmpty() && hasSpaceForRemux(source, sandboxDir)) {
-            performRemux(download, source, sandboxDir, videoFilename, subtitles)
+        val source = getLocalFile(videoFile)?.takeIf { it.length() > 0L } ?: return null
+        val subtitles = if (preferences.remuxSidecarSubtitles().get()) {
+            collectSidecarSubtitles(sandboxDir, videoFilename)
         } else {
-            null
+            emptyList()
+        }
+        return when {
+            subtitles.isNotEmpty() && hasSpaceForRemux(source, sandboxDir) -> {
+                performRemux(download, source, sandboxDir, videoFilename, subtitles)
+            }
+            isMpegTsFile(source) && hasSpaceForRemux(source, sandboxDir) -> {
+                remuxMpegTsToMp4(download, source, sandboxDir, videoFilename)
+            }
+            else -> null
         }
     }
+
+    private fun isMpegTsFile(file: File): Boolean {
+        if (!file.exists() || file.length() < 377L) return false
+        return runCatching {
+            file.inputStream().use { input ->
+                val header = ByteArray(377)
+                val read = input.read(header)
+                read >= 377 &&
+                    header[0] == 0x47.toByte() &&
+                    header[188] == 0x47.toByte() &&
+                    header[376] == 0x47.toByte()
+            }
+        }.getOrDefault(false)
+    }
+
+    private suspend fun remuxMpegTsToMp4(
+        download: Download,
+        source: File,
+        sandboxDir: File,
+        videoFilename: String,
+    ): RemuxResult? {
+        val output = File(sandboxDir, "$videoFilename.mp4.remux.tmp")
+        download.status = Download.State.MERGING
+        download.progress = 0
+        download.activeThreads = 0
+        notifyProgress(download)
+
+        val arguments = arrayOf(
+            "-y",
+            "-i",
+            source.absolutePath,
+            "-c",
+            "copy",
+            "-bsf:a",
+            "aac_adtstoasc",
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+            output.absolutePath,
+        )
+
+        val duration = download.totalDuration
+        var lastNotified = System.currentTimeMillis()
+
+        val success = suspendCancellableCoroutine { continuation ->
+            val session = FFmpegKit.executeWithArgumentsAsync(
+                arguments,
+                { continuation.resume(ReturnCode.isSuccess(it.getReturnCode())) },
+                { log ->
+                    if (log.level <= Level.AV_LOG_WARNING) {
+                        logcat(LogPriority.WARN) { "FFmpeg TS->MP4: ${log.message}" }
+                    }
+                },
+                { stats ->
+                    if (duration > 0L) {
+                        val seconds = stats.time / MILLIS_PER_SECOND
+                        download.progress = (FULL_PROGRESS * seconds / duration).toInt().coerceIn(0, FULL_PROGRESS - 1)
+                    }
+                    val now = System.currentTimeMillis()
+                    if (now - lastNotified > REMUX_NOTIFY_INTERVAL_MS) {
+                        lastNotified = now
+                        notifier.onProgressChange(download)
+                    }
+                },
+            )
+            continuation.invokeOnCancellation {
+                session.cancel()
+                output.delete()
+            }
+        }
+
+        if (!success || !output.exists() || output.length() == 0L) {
+            output.delete()
+            return null
+        }
+
+        val finalMp4 = File(sandboxDir, "$videoFilename.mp4")
+        if (finalMp4.absolutePath != source.absolutePath) finalMp4.delete()
+        if (!output.renameTo(finalMp4)) {
+            output.copyTo(finalMp4, overwrite = true)
+            output.delete()
+        }
+        if (source.absolutePath != finalMp4.absolutePath) {
+            source.delete()
+        }
+
+        download.progress = FULL_PROGRESS
+        notifyProgress(download)
+        return UniFile.fromFile(finalMp4)?.let { RemuxResult(it, "mp4") }
+    }
+
 
     private suspend fun performRemux(
         download: Download,
