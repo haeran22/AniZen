@@ -195,19 +195,15 @@ class EpisodeLoader {
                 videos
             }
 
-            return sortedVideos.resolveSubtitles()
+            return sortedVideos.resolveSubtitles(source)
         }
 
-        private suspend fun List<Video>.resolveSubtitles(): List<Video> {
+        private suspend fun List<Video>.resolveSubtitles(source: AnimeSource): List<Video> {
             return this.map { video ->
-                if (video.subtitleTracks.isEmpty()) return@map video
-
-                val resolvedTracks = video.subtitleTracks.flatMap { StremioSubtitleResolver.resolve(it) }
-                if (resolvedTracks == video.subtitleTracks) return@map video
-
-                video.copy(subtitleTracks = resolvedTracks)
+                eu.kanade.tachiyomi.util.subtitles.SubtitleAutoResolver.enrich(video, source)
             }
         }
+
 
         /**
          * Returns a list of hosters when the [episode] is online.
