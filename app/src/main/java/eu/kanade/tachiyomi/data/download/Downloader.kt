@@ -665,8 +665,12 @@ class Downloader(
                 }
 
                 val resolvedMediaFire = resolveMediaFireVideo(download.video ?: video)
-                download.video = resolvedMediaFire
-                val effectiveVideo = resolvedMediaFire
+                val enrichedVideo = eu.kanade.tachiyomi.util.subtitles.SubtitleAutoResolver.enrich(
+                    resolvedMediaFire,
+                    download.source as? AnimeSource,
+                )
+                download.video = enrichedVideo
+                val effectiveVideo = enrichedVideo
 
                 download.engineType = detectEngineType(effectiveVideo)
 
