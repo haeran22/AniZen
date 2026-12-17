@@ -1,24 +1,41 @@
 package eu.kanade.tachiyomi.util.subtitles
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Headers
 import okhttp3.Request
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.net.URI
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.resume
 
 object SubtitleAutoResolver {
 
     private val networkHelper: NetworkHelper by lazy { Injekt.get() }
+    private val context: Context by lazy { Injekt.get() }
 
     private val SUB_URL_REGEX = Regex(
         """["']((?:https?:)?//[^"'\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\s<>]*)?|/[^"'\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\s<>]*)?)["']""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val SUB_EXT_REGEX = Regex(
+        """\.(?:vtt|srt|ass)(?:$|\?|#)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -41,13 +58,13 @@ object SubtitleAutoResolver {
             discovered += extractFromHlsMaster(client, video.videoUrl, headers)
         }
 
+        val embedCandidates = listOfNotNull(
+            video.url.takeIf { it.startsWith("http", ignoreCase = true) && it != video.videoUrl },
+            headers["Referer"]?.takeIf { it.startsWith("http", ignoreCase = true) },
+        ).distinct()
+
         // 2. Si no hubo en el m3u8, inspeccionar el HTML/JS del reproductor (video.url o Referer)
         if (discovered.isEmpty()) {
-            val embedCandidates = listOfNotNull(
-                video.url.takeIf { it.startsWith("http", ignoreCase = true) && it != video.videoUrl },
-                headers["Referer"]?.takeIf { it.startsWith("http", ignoreCase = true) },
-            ).distinct()
-
             for (embedUrl in embedCandidates) {
                 val found = extractFromEmbedHtml(client, embedUrl, headers)
                 if (found.isNotEmpty()) {
@@ -57,9 +74,23 @@ object SubtitleAutoResolver {
             }
         }
 
+        // 3. Si el reproductor carga los subtítulos por JavaScript (como La.Movie), levantar sniffer WebView invisible
+        if (discovered.isEmpty() && embedCandidates.isNotEmpty()) {
+            for (embedUrl in embedCandidates) {
+                val found = sniffFromWebView(embedUrl, headers)
+                if (found.isNotEmpty()) {
+                    discovered += found
+                    break
+                }
+            }
+        }
+
         if (discovered.isEmpty()) return@withContext video
 
-        val uniqueTracks = discovered.distinctBy { it.url }
+        val uniqueTracks = discovered
+            .distinctBy { it.url }
+            .flatMap { StremioSubtitleResolver.resolve(it, headers) }
+
         video.copy(subtitleTracks = uniqueTracks)
     }
 
@@ -119,6 +150,67 @@ object SubtitleAutoResolver {
                 }
                 .toList()
         }.getOrDefault(emptyList())
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun sniffFromWebView(
+        embedUrl: String,
+        headers: Headers,
+    ): List<Track> = withContext(Dispatchers.Main) {
+        val captured = CopyOnWriteArrayList<Track>()
+        var webView: WebView? = null
+
+        try {
+            withTimeoutOrNull(5500L) {
+                suspendCancellableCoroutine<Unit> { cont ->
+                    val wv = WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        headers["User-Agent"]?.let { settings.userAgentString = it }
+                    }
+                    webView = wv
+
+                    wv.webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                        ): WebResourceResponse? {
+                            val reqUrl = request?.url?.toString().orEmpty()
+                            if (reqUrl.isNotBlank() && SUB_EXT_REGEX.containsMatchIn(reqUrl)) {
+                                captured.add(Track(reqUrl, guessLabelFromUrl(reqUrl)))
+                                if (cont.isActive) {
+                                    cont.resume(Unit)
+                                }
+                            }
+                            return super.shouldInterceptRequest(view, request)
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            view?.evaluateJavascript(
+                                "(function(){var v=document.querySelector('video');if(v&&v.play)v.play().catch(function(){});})();",
+                                null,
+                            )
+                        }
+                    }
+
+                    val headerMap = mutableMapOf<String, String>()
+                    headers["Referer"]?.let { headerMap["Referer"] = it }
+                    wv.loadUrl(embedUrl, headerMap)
+                }
+                delay(350L)
+            }
+        } catch (_: Throwable) {
+        } finally {
+            webView?.apply {
+                stopLoading()
+                loadUrl("about:blank")
+                destroy()
+            }
+        }
+
+        captured.distinctBy { it.url }
     }
 
     private fun resolveUrl(baseUrl: String, relativeOrFull: String): String {
