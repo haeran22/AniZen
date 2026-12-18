@@ -11,9 +11,9 @@ import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.network.NetworkHelper
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Headers
@@ -23,7 +23,6 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.coroutines.resume
 
 object SubtitleAutoResolver {
 
@@ -102,9 +101,6 @@ object SubtitleAutoResolver {
         videoUrl: String,
         headers: Headers,
     ): List<Track> {
-        // Caso Vimeos:
-        // Video: https://s14.vimeos.net/hls2/pg/02/00016/2fsw9mwikd16_,l,n,h,.urlset/master.m3u8?...
-        // Sub:   https://s14.vimeos.net/vtt/02/00016/2fsw9mwikd16_spa.vtt
         val vimeosMatch = Regex(
             """^(https?://[^/]+)/hls\d*/(?:pg/)?(\d+/\d+)/([a-zA-Z0-9]+)_""",
             RegexOption.IGNORE_CASE,
@@ -262,6 +258,7 @@ object SubtitleAutoResolver {
         headers: Headers,
     ): List<Track> = withContext(Dispatchers.Main) {
         val captured = CopyOnWriteArrayList<Track>()
+        val doneSignal = CompletableDeferred<Unit>()
         var webView: WebView? = null
 
         val jwProbeJs = """
@@ -317,54 +314,54 @@ object SubtitleAutoResolver {
 
         try {
             withTimeoutOrNull(7500L) {
-                suspendCancellableCoroutine<Unit> { cont ->
-                    val wv = WebView(context).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        headers["User-Agent"]?.let { settings.userAgentString = it }
-                    }
-                    webView = wv
-
-                    wv.webViewClient = object : WebViewClient() {
-                        override fun shouldInterceptRequest(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                        ): WebResourceResponse? {
-                            val reqUrl = request?.url?.toString().orEmpty()
-                            if (reqUrl.isNotBlank() && SUB_EXT_REGEX.containsMatchIn(reqUrl)) {
-                                captured.add(Track(reqUrl, guessLabelFromUrl(reqUrl)))
-                                if (cont.isActive) cont.resume(Unit)
-                            }
-                            return super.shouldInterceptRequest(view, request)
-                        }
-
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            super.onPageFinished(view, url)
-                            fun pollJwPlayer(attempt: Int) {
-                                if (captured.isNotEmpty() || attempt > 12) {
-                                    if (cont.isActive) cont.resume(Unit)
-                                    return
-                                }
-                                view?.evaluateJavascript(jwProbeJs) { rawJson ->
-                                    parseJwTracksJson(rawJson, embedUrl, captured)
-                                    if (captured.isNotEmpty()) {
-                                        if (cont.isActive) cont.resume(Unit)
-                                    } else {
-                                        view.postDelayed({ pollJwPlayer(attempt + 1) }, 500L)
-                                    }
-                                }
-                            }
-                            view?.postDelayed({ pollJwPlayer(0) }, 600L)
-                        }
-                    }
-
-                    val headerMap = mutableMapOf<String, String>()
-                    val effectiveReferer = headers["Referer"]
-                        ?: if (embedUrl.contains("vimeos.net", ignoreCase = true)) "https://lamovie.link/" else null
-                    effectiveReferer?.let { headerMap["Referer"] = it }
-                    wv.loadUrl(embedUrl, headerMap)
+                val wv = WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    headers["User-Agent"]?.let { settings.userAgentString = it }
                 }
+                webView = wv
+
+                wv.webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                    ): WebResourceResponse? {
+                        val reqUrl = request?.url?.toString().orEmpty()
+                        if (reqUrl.isNotBlank() && SUB_EXT_REGEX.containsMatchIn(reqUrl)) {
+                            captured.add(Track(reqUrl, guessLabelFromUrl(reqUrl)))
+                            doneSignal.complete(Unit)
+                        }
+                        return super.shouldInterceptRequest(view, request)
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        fun pollJwPlayer(attempt: Int) {
+                            if (doneSignal.isCompleted || attempt > 12) {
+                                doneSignal.complete(Unit)
+                                return
+                            }
+                            view?.evaluateJavascript(jwProbeJs) { rawJson ->
+                                parseJwTracksJson(rawJson, embedUrl, captured)
+                                if (captured.isNotEmpty()) {
+                                    doneSignal.complete(Unit)
+                                } else {
+                                    view.postDelayed({ pollJwPlayer(attempt + 1) }, 500L)
+                                }
+                            }
+                        }
+                        view?.postDelayed({ pollJwPlayer(0) }, 600L)
+                    }
+                }
+
+                val headerMap = mutableMapOf<String, String>()
+                val effectiveReferer = headers["Referer"]
+                    ?: if (embedUrl.contains("vimeos.net", ignoreCase = true)) "https://lamovie.link/" else null
+                effectiveReferer?.let { headerMap["Referer"] = it }
+                wv.loadUrl(embedUrl, headerMap)
+
+                doneSignal.await()
                 delay(250L)
             }
         } catch (_: Throwable) {
