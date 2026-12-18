@@ -59,12 +59,14 @@ object SubtitleAutoResolver {
             discovered += extractFromHlsMaster(client, video.videoUrl, headers)
         }
 
-        val embedCandidates = listOfNotNull(
-            video.url.takeIf { it.startsWith("http", ignoreCase = true) && it != video.videoUrl },
-            headers["Referer"]?.takeIf { it.startsWith("http", ignoreCase = true) },
-        ).distinct()
+        // 2. Probar rutas directas derivadas de la propia URL del video (ej. Vimeos /hls2/ -> /vtt/)
+        if (discovered.isEmpty()) {
+            discovered += probeDerivedVttUrls(client, video.videoUrl, headers)
+        }
 
-        // 2. Inspeccionar el HTML/JS estático del reproductor (video.url o Referer)
+        val embedCandidates = buildEmbedCandidates(video, headers)
+
+        // 3. Inspeccionar el HTML/JS estático del reproductor (video.url, Referer o vimeos.net/embed)
         if (discovered.isEmpty()) {
             for (embedUrl in embedCandidates) {
                 val found = extractFromEmbedHtml(client, embedUrl, headers)
@@ -75,7 +77,7 @@ object SubtitleAutoResolver {
             }
         }
 
-        // 3. Sniffer WebView + Extractor de JW Player / <track> DOM
+        // 4. Sniffer WebView + Extractor de window.player / window.playerInstance / <track> DOM
         if (discovered.isEmpty() && embedCandidates.isNotEmpty()) {
             for (embedUrl in embedCandidates) {
                 val found = sniffFromWebView(embedUrl, headers)
@@ -93,6 +95,102 @@ object SubtitleAutoResolver {
             .flatMap { StremioSubtitleResolver.resolve(it, headers) }
 
         video.copy(subtitleTracks = uniqueTracks)
+    }
+
+    private fun probeDerivedVttUrls(
+        client: okhttp3.OkHttpClient,
+        videoUrl: String,
+        headers: Headers,
+    ): List<Track> {
+        // Caso Vimeos:
+        // Video: https://s14.vimeos.net/hls2/pg/02/00016/2fsw9mwikd16_,l,n,h,.urlset/master.m3u8?...
+        // Sub:   https://s14.vimeos.net/vtt/02/00016/2fsw9mwikd16_spa.vtt
+        val vimeosMatch = Regex(
+            """^(https?://[^/]+)/hls\d*/(?:pg/)?(\d+/\d+)/([a-zA-Z0-9]+)_""",
+            RegexOption.IGNORE_CASE,
+        ).find(videoUrl) ?: return emptyList()
+
+        val host = vimeosMatch.groupValues[1]
+        val shardPath = vimeosMatch.groupValues[2]
+        val fileId = vimeosMatch.groupValues[3]
+
+        val langCandidates = listOf(
+            "spa" to "Español",
+            "esp" to "Español",
+            "lat" to "Español (Latino)",
+            "es" to "Español",
+            "eng" to "English",
+            "en" to "English",
+            "por" to "Português",
+        )
+
+        val found = mutableListOf<Track>()
+        for ((suffix, label) in langCandidates) {
+            val candidateUrl = "$host/vtt/$shardPath/${fileId}_$suffix.vtt"
+            val exists = runCatching {
+                val req = Request.Builder()
+                    .url(candidateUrl)
+                    .headers(headers)
+                    .header("Range", "bytes=0-64")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use false
+                    val head = resp.body.string()
+                    head.contains("WEBVTT", ignoreCase = true) || head.contains("-->")
+                }
+            }.getOrDefault(false)
+
+            if (exists) {
+                found.add(Track(candidateUrl, label))
+            }
+        }
+        return found
+    }
+
+    private fun buildEmbedCandidates(video: Video, headers: Headers): List<String> {
+        val candidates = mutableListOf<String>()
+
+        fun addCandidate(raw: String?) {
+            val url = raw?.trim().orEmpty()
+            if (url.startsWith("http", ignoreCase = true) && url != video.videoUrl) {
+                candidates.add(url)
+            }
+        }
+
+        val referer = headers["Referer"]
+        val origin = headers["Origin"]
+
+        if (!referer.isNullOrBlank()) {
+            val path = runCatching { URI(referer).path.orEmpty() }.getOrDefault("")
+            if (path.length > 1) {
+                addCandidate(referer)
+            }
+        }
+
+        addCandidate(video.url)
+
+        val allText = listOfNotNull(video.url, video.videoUrl, referer, origin).joinToString(" ")
+        val isVimeosOrLaMovie = allText.contains("vimeos.net", ignoreCase = true) ||
+            allText.contains("lamovie", ignoreCase = true) ||
+            allText.contains("la.movie", ignoreCase = true)
+
+        if (isVimeosOrLaMovie) {
+            val embedMatch = Regex("""https?://[^/\s"']+/embed-[a-zA-Z0-9]+\.html(?:\?[^"'\s]*)?""").find(allText)
+            if (embedMatch != null) {
+                addCandidate(embedMatch.value)
+            } else {
+                val frParam = Regex("""[?&]fr=([a-zA-Z0-9]{8,20})""").find(video.videoUrl)?.groupValues?.getOrNull(1)
+                val pathId = Regex("""/\d+/([a-zA-Z0-9]{8,20})(?:_|/|\.|$|\?)""").find(video.videoUrl)?.groupValues?.getOrNull(1)
+                val genericId = Regex("""/(?:hls2?|v|e|embed)/(?:[^/]+/)*([a-zA-Z0-9]{8,20})(?:_|/|\.|$|\?)""").find(video.videoUrl)?.groupValues?.getOrNull(1)
+                val fileId = frParam ?: pathId ?: genericId
+                if (!fileId.isNullOrBlank()) {
+                    addCandidate("https://vimeos.net/embed-$fileId.html")
+                }
+            }
+        }
+
+        addCandidate(referer)
+        return candidates.distinct()
     }
 
     private fun buildHeaders(video: Video, source: AnimeSource?): Headers {
@@ -136,7 +234,12 @@ object SubtitleAutoResolver {
         headers: Headers,
     ): List<Track> {
         return runCatching {
-            val req = Request.Builder().url(embedUrl).headers(headers).build()
+            val reqHeaders = if (embedUrl.contains("vimeos.net", ignoreCase = true) && headers["Referer"] == null) {
+                headers.newBuilder().add("Referer", "https://lamovie.link/").build()
+            } else {
+                headers
+            }
+            val req = Request.Builder().url(embedUrl).headers(reqHeaders).build()
             val html = client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return emptyList()
                 resp.body.string()
@@ -164,10 +267,16 @@ object SubtitleAutoResolver {
         val jwProbeJs = """
             (function() {
                 var out = [];
-                try {
-                    if (typeof jwplayer === 'function') {
-                        var p = jwplayer();
-                        if (p && typeof p.getPlaylist === 'function') {
+                var players = [];
+                try { if (window.playerInstance) players.push(window.playerInstance); } catch (e) {}
+                try { if (window.player) players.push(window.player); } catch (e) {}
+                try { if (typeof jwplayer === 'function') players.push(jwplayer()); } catch (e) {}
+
+                for (var idx = 0; idx < players.length; idx++) {
+                    var p = players[idx];
+                    if (!p || typeof p !== 'object') continue;
+                    try {
+                        if (typeof p.getPlaylist === 'function') {
                             var pl = p.getPlaylist();
                             if (pl && pl.length > 0) {
                                 var tracks = pl[0].tracks || pl[0].captions || [];
@@ -181,7 +290,7 @@ object SubtitleAutoResolver {
                                 }
                             }
                         }
-                        if (p && typeof p.getCaptionsList === 'function') {
+                        if (typeof p.getCaptionsList === 'function') {
                             var caps = p.getCaptionsList() || [];
                             for (var j = 0; j < caps.length; j++) {
                                 var c = caps[j];
@@ -189,8 +298,8 @@ object SubtitleAutoResolver {
                                 if (cfile && cfile !== 'off') out.push({url: cfile, label: c.label || ''});
                             }
                         }
-                    }
-                } catch (e) {}
+                    } catch (e) {}
+                }
                 try {
                     var domTracks = document.querySelectorAll('track');
                     for (var k = 0; k < domTracks.length; k++) {
@@ -207,7 +316,7 @@ object SubtitleAutoResolver {
         """.trimIndent()
 
         try {
-            withTimeoutOrNull(7000L) {
+            withTimeoutOrNull(7500L) {
                 suspendCancellableCoroutine<Unit> { cont ->
                     val wv = WebView(context).apply {
                         settings.javaScriptEnabled = true
@@ -233,7 +342,7 @@ object SubtitleAutoResolver {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             fun pollJwPlayer(attempt: Int) {
-                                if (captured.isNotEmpty() || attempt > 10) {
+                                if (captured.isNotEmpty() || attempt > 12) {
                                     if (cont.isActive) cont.resume(Unit)
                                     return
                                 }
@@ -251,7 +360,9 @@ object SubtitleAutoResolver {
                     }
 
                     val headerMap = mutableMapOf<String, String>()
-                    headers["Referer"]?.let { headerMap["Referer"] = it }
+                    val effectiveReferer = headers["Referer"]
+                        ?: if (embedUrl.contains("vimeos.net", ignoreCase = true)) "https://lamovie.link/" else null
+                    effectiveReferer?.let { headerMap["Referer"] = it }
                     wv.loadUrl(embedUrl, headerMap)
                 }
                 delay(250L)
