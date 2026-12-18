@@ -112,7 +112,6 @@ object SubtitleAutoResolver {
             if (!seenUrls.add(baseNoQuery)) continue
 
             // Comparar huella del contenido real (primeros ~220 caracteres del subtítulo)
-            // para descartar alias del servidor que entregan exactamente el mismo archivo con otro nombre
             val fingerprint = fetchSubtitleFingerprint(client, cleanUrl, headers)
             if (fingerprint != null && !seenFingerprints.add(fingerprint)) continue
 
@@ -131,7 +130,6 @@ object SubtitleAutoResolver {
             val req = Request.Builder()
                 .url(url)
                 .headers(headers)
-                .header("Range", "bytes=0-350")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
@@ -175,13 +173,12 @@ object SubtitleAutoResolver {
                     val req = Request.Builder()
                         .url(candidateUrl)
                         .headers(headers)
-                        .header("Range", "bytes=0-350")
                         .build()
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use null
-                        val head = resp.body.string()
-                        if (head.contains("WEBVTT", ignoreCase = true) || head.contains("-->")) {
-                            head.replace(Regex("\\s+"), " ").trim().take(220)
+                        val body = resp.body.string()
+                        if (body.contains("WEBVTT", ignoreCase = true) || body.contains("-->")) {
+                            body.replace(Regex("\\s+"), " ").trim().take(220)
                         } else {
                             null
                         }
