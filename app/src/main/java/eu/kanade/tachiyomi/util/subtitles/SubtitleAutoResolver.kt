@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Headers
 import okhttp3.Request
+import org.json.JSONArray
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.net.URI
@@ -63,7 +64,7 @@ object SubtitleAutoResolver {
             headers["Referer"]?.takeIf { it.startsWith("http", ignoreCase = true) },
         ).distinct()
 
-        // 2. Si no hubo en el m3u8, inspeccionar el HTML/JS del reproductor (video.url o Referer)
+        // 2. Inspeccionar el HTML/JS estático del reproductor (video.url o Referer)
         if (discovered.isEmpty()) {
             for (embedUrl in embedCandidates) {
                 val found = extractFromEmbedHtml(client, embedUrl, headers)
@@ -74,7 +75,7 @@ object SubtitleAutoResolver {
             }
         }
 
-        // 3. Si el reproductor carga los subtítulos por JavaScript (como La.Movie), levantar sniffer WebView invisible
+        // 3. Sniffer WebView + Extractor de JW Player / <track> DOM
         if (discovered.isEmpty() && embedCandidates.isNotEmpty()) {
             for (embedUrl in embedCandidates) {
                 val found = sniffFromWebView(embedUrl, headers)
@@ -160,8 +161,53 @@ object SubtitleAutoResolver {
         val captured = CopyOnWriteArrayList<Track>()
         var webView: WebView? = null
 
+        val jwProbeJs = """
+            (function() {
+                var out = [];
+                try {
+                    if (typeof jwplayer === 'function') {
+                        var p = jwplayer();
+                        if (p && typeof p.getPlaylist === 'function') {
+                            var pl = p.getPlaylist();
+                            if (pl && pl.length > 0) {
+                                var tracks = pl[0].tracks || pl[0].captions || [];
+                                for (var i = 0; i < tracks.length; i++) {
+                                    var t = tracks[i];
+                                    var kind = (t.kind || '').toLowerCase();
+                                    if (!kind || kind === 'captions' || kind === 'subtitles') {
+                                        var file = t.file || t.src || '';
+                                        if (file) out.push({url: file, label: t.label || t.name || ''});
+                                    }
+                                }
+                            }
+                        }
+                        if (p && typeof p.getCaptionsList === 'function') {
+                            var caps = p.getCaptionsList() || [];
+                            for (var j = 0; j < caps.length; j++) {
+                                var c = caps[j];
+                                var cfile = c.id || c.file || c.src || '';
+                                if (cfile && cfile !== 'off') out.push({url: cfile, label: c.label || ''});
+                            }
+                        }
+                    }
+                } catch (e) {}
+                try {
+                    var domTracks = document.querySelectorAll('track');
+                    for (var k = 0; k < domTracks.length; k++) {
+                        var dt = domTracks[k];
+                        if (dt.src) out.push({url: dt.src, label: dt.label || dt.srclang || ''});
+                    }
+                } catch (e) {}
+                try {
+                    var v = document.querySelector('video');
+                    if (v && v.play) v.play().catch(function(){});
+                } catch (e) {}
+                return JSON.stringify(out);
+            })();
+        """.trimIndent()
+
         try {
-            withTimeoutOrNull(5500L) {
+            withTimeoutOrNull(7000L) {
                 suspendCancellableCoroutine<Unit> { cont ->
                     val wv = WebView(context).apply {
                         settings.javaScriptEnabled = true
@@ -179,19 +225,28 @@ object SubtitleAutoResolver {
                             val reqUrl = request?.url?.toString().orEmpty()
                             if (reqUrl.isNotBlank() && SUB_EXT_REGEX.containsMatchIn(reqUrl)) {
                                 captured.add(Track(reqUrl, guessLabelFromUrl(reqUrl)))
-                                if (cont.isActive) {
-                                    cont.resume(Unit)
-                                }
+                                if (cont.isActive) cont.resume(Unit)
                             }
                             return super.shouldInterceptRequest(view, request)
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
-                            view?.evaluateJavascript(
-                                "(function(){var v=document.querySelector('video');if(v&&v.play)v.play().catch(function(){});})();",
-                                null,
-                            )
+                            fun pollJwPlayer(attempt: Int) {
+                                if (captured.isNotEmpty() || attempt > 10) {
+                                    if (cont.isActive) cont.resume(Unit)
+                                    return
+                                }
+                                view?.evaluateJavascript(jwProbeJs) { rawJson ->
+                                    parseJwTracksJson(rawJson, embedUrl, captured)
+                                    if (captured.isNotEmpty()) {
+                                        if (cont.isActive) cont.resume(Unit)
+                                    } else {
+                                        view.postDelayed({ pollJwPlayer(attempt + 1) }, 500L)
+                                    }
+                                }
+                            }
+                            view?.postDelayed({ pollJwPlayer(0) }, 600L)
                         }
                     }
 
@@ -199,7 +254,7 @@ object SubtitleAutoResolver {
                     headers["Referer"]?.let { headerMap["Referer"] = it }
                     wv.loadUrl(embedUrl, headerMap)
                 }
-                delay(350L)
+                delay(250L)
             }
         } catch (_: Throwable) {
         } finally {
@@ -211,6 +266,26 @@ object SubtitleAutoResolver {
         }
 
         captured.distinctBy { it.url }
+    }
+
+    private fun parseJwTracksJson(
+        rawJson: String?,
+        baseUrl: String,
+        target: MutableList<Track>,
+    ) {
+        if (rawJson.isNullOrBlank() || rawJson == "null") return
+        runCatching {
+            val unescaped = org.json.JSONTokener(rawJson).nextValue() as? String ?: return
+            val array = JSONArray(unescaped)
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val rawUrl = obj.optString("url").trim()
+                if (rawUrl.isBlank() || rawUrl.startsWith("blob:")) continue
+                val fullUrl = resolveUrl(baseUrl, rawUrl)
+                val label = obj.optString("label").trim().ifBlank { guessLabelFromUrl(fullUrl) }
+                target.add(Track(fullUrl, label))
+            }
+        }
     }
 
     private fun resolveUrl(baseUrl: String, relativeOrFull: String): String {
@@ -233,3 +308,5 @@ object SubtitleAutoResolver {
         }
     }
 }
+SubtitleAutoResolver.txt
+Mostrando SubtitleAutoResolver.txt.
