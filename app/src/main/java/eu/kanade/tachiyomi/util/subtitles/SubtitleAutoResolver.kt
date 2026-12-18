@@ -308,5 +308,3 @@ object SubtitleAutoResolver {
         }
     }
 }
-SubtitleAutoResolver.txt
-Mostrando SubtitleAutoResolver.txt.
