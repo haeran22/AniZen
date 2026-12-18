@@ -89,11 +89,59 @@ object SubtitleAutoResolver {
 
         if (discovered.isEmpty()) return@withContext video
 
-        val uniqueTracks = discovered
-            .distinctBy { it.url }
-            .flatMap { StremioSubtitleResolver.resolve(it, headers) }
+        val resolved = discovered.flatMap { StremioSubtitleResolver.resolve(it, headers) }
+        val uniqueTracks = deduplicateTracks(client, resolved, headers)
 
         video.copy(subtitleTracks = uniqueTracks)
+    }
+
+    private fun deduplicateTracks(
+        client: okhttp3.OkHttpClient,
+        tracks: List<Track>,
+        headers: Headers,
+    ): List<Track> {
+        if (tracks.isEmpty()) return emptyList()
+        val seenUrls = HashSet<String>()
+        val seenFingerprints = HashSet<String>()
+        val result = mutableListOf<Track>()
+
+        for (track in tracks) {
+            val cleanUrl = track.url.trim()
+            if (cleanUrl.isBlank()) continue
+            val baseNoQuery = cleanUrl.substringBefore("?").lowercase()
+            if (!seenUrls.add(baseNoQuery)) continue
+
+            // Comparar huella del contenido real (primeros ~220 caracteres del subtítulo)
+            // para descartar alias del servidor que entregan exactamente el mismo archivo con otro nombre
+            val fingerprint = fetchSubtitleFingerprint(client, cleanUrl, headers)
+            if (fingerprint != null && !seenFingerprints.add(fingerprint)) continue
+
+            result.add(track)
+        }
+        return result
+    }
+
+    private fun fetchSubtitleFingerprint(
+        client: okhttp3.OkHttpClient,
+        url: String,
+        headers: Headers,
+    ): String? {
+        if (!url.startsWith("http", ignoreCase = true)) return null
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .headers(headers)
+                .header("Range", "bytes=0-350")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val snippet = resp.body.string()
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                    .take(220)
+                snippet.takeIf { it.length >= 20 }
+            }
+        }.getOrNull()
     }
 
     private fun probeDerivedVttUrls(
@@ -110,34 +158,42 @@ object SubtitleAutoResolver {
         val shardPath = vimeosMatch.groupValues[2]
         val fileId = vimeosMatch.groupValues[3]
 
-        val langCandidates = listOf(
-            "spa" to "Español",
-            "esp" to "Español",
-            "lat" to "Español (Latino)",
-            "es" to "Español",
-            "eng" to "English",
-            "en" to "English",
-            "por" to "Português",
+        val langGroups = listOf(
+            "Español" to listOf("spa", "esp", "es", "lat"),
+            "English" to listOf("eng", "en"),
+            "Português" to listOf("por", "pt"),
+            "Français" to listOf("fre", "fra", "fr"),
         )
 
         val found = mutableListOf<Track>()
-        for ((suffix, label) in langCandidates) {
-            val candidateUrl = "$host/vtt/$shardPath/${fileId}_$suffix.vtt"
-            val exists = runCatching {
-                val req = Request.Builder()
-                    .url(candidateUrl)
-                    .headers(headers)
-                    .header("Range", "bytes=0-64")
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use false
-                    val head = resp.body.string()
-                    head.contains("WEBVTT", ignoreCase = true) || head.contains("-->")
-                }
-            }.getOrDefault(false)
+        val seenSnippets = HashSet<String>()
 
-            if (exists) {
-                found.add(Track(candidateUrl, label))
+        for ((label, suffixes) in langGroups) {
+            for (suffix in suffixes) {
+                val candidateUrl = "$host/vtt/$shardPath/${fileId}_$suffix.vtt"
+                val snippet = runCatching {
+                    val req = Request.Builder()
+                        .url(candidateUrl)
+                        .headers(headers)
+                        .header("Range", "bytes=0-350")
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val head = resp.body.string()
+                        if (head.contains("WEBVTT", ignoreCase = true) || head.contains("-->")) {
+                            head.replace(Regex("\\s+"), " ").trim().take(220)
+                        } else {
+                            null
+                        }
+                    }
+                }.getOrNull()
+
+                if (!snippet.isNullOrBlank()) {
+                    if (seenSnippets.add(snippet)) {
+                        found.add(Track(candidateUrl, label))
+                    }
+                    break
+                }
             }
         }
         return found
@@ -373,7 +429,7 @@ object SubtitleAutoResolver {
             }
         }
 
-        captured.distinctBy { it.url }
+        captured.distinctBy { it.url.substringBefore("?").lowercase() }
     }
 
     private fun parseJwTracksJson(
@@ -408,7 +464,8 @@ object SubtitleAutoResolver {
     private fun guessLabelFromUrl(url: String): String {
         val clean = url.substringBefore("?").substringAfterLast('/').lowercase()
         return when {
-            "spa" in clean || "esp" in clean || "_es" in clean || ".es." in clean || "lat" in clean -> "Español"
+            "lat" in clean -> "Español (Latino)"
+            "spa" in clean || "esp" in clean || "_es" in clean || ".es." in clean -> "Español"
             "eng" in clean || "_en" in clean || ".en." in clean -> "English"
             "por" in clean || "_pt" in clean || ".pt." in clean -> "Português"
             "fre" in clean || "fra" in clean || "_fr" in clean -> "Français"
