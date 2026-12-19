@@ -973,7 +973,7 @@ class Downloader(
         return result
     }
 
-    private fun publishRemuxedFile(
+     private fun publishRemuxedFile(
         download: Download,
         source: File,
         output: File,
@@ -1043,7 +1043,7 @@ class Downloader(
         }
     }
     // ANZ <--
-     private suspend fun finalizeDownload(
+    private suspend fun finalizeDownload(
         download: Download,
         videoFile: UniFile,
         publicDir: UniFile,
@@ -1164,6 +1164,32 @@ class Downloader(
         cache.addEpisode(cacheEntryName, animeDir, download.anime)
     }
 
+    private suspend fun copyUniFile(source: UniFile, dest: UniFile, download: Download) {
+        source.openInputStream().use { input ->
+            dest.openOutputStream().use { output ->
+                val buffer = ByteArray(8 * 1024 * 1024)
+                var bytesCopied = 0L
+                val totalBytes = source.length()
+                var read: Int
+                var lastUpdate = System.currentTimeMillis()
+
+                while (input.read(buffer).also { read = it } != -1) {
+                    coroutineContext.ensureActive()
+                    output.write(buffer, 0, read)
+                    bytesCopied += read
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastUpdate > 1000 || bytesCopied == totalBytes) {
+                        download.progress = ((bytesCopied.toDouble() / totalBytes.coerceAtLeast(1L)) * 100).toInt()
+                        notifier.onProgressChange(download)
+                        store.update(download)
+                        lastUpdate = now
+                    }
+                }
+            }
+        }
+    }
+
     private fun getHeaders(video: Video): Headers {
         val builder = (video.headers ?: Headers.headersOf()).newBuilder()
         if (builder.get("User-Agent") == null) {
@@ -1175,6 +1201,7 @@ class Downloader(
         builder.removeAll("Sec-Fetch-User")
         builder.removeAll("X-Requested-With")
         return builder.build()
+
     }
     private suspend fun internalDownload(download: Download, sandboxDir: File, filename: String): UniFile {
         val video = download.video!!
