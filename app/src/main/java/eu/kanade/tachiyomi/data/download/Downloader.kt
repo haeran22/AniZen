@@ -1043,7 +1043,7 @@ class Downloader(
         }
     }
     // ANZ <--
-    private suspend fun finalizeDownload(
+     private suspend fun finalizeDownload(
         download: Download,
         videoFile: UniFile,
         publicDir: UniFile,
@@ -1109,35 +1109,48 @@ class Downloader(
             }
         }
 
-        // Copiar subtítulos externos
+        // Copiar subtítulos externos solo si el archivo final NO es un .mkv con subtítulos incrustados
+        val isMuxedMkv = finalExt.equals("mkv", ignoreCase = true) &&
+            (overrideExt == "mkv" || preferences.remuxSidecarSubtitles().get())
         val videoFilename = DiskUtil.buildValidFilename(download.episode.name)
         val sandboxDir = getLocalFile(videoFile)?.parentFile ?: File(context.getExternalFilesDir("downloads"), filename)
-        sandboxDir.listFiles()?.forEach { file ->
-            val ext = file.extension.lowercase()
-            if (file.nameWithoutExtension.startsWith(videoFilename) &&
-                file.name != videoFile.name &&
-                ext in SIDECAR_SUBTITLE_EXTENSIONS &&
-                !file.name.endsWith(".part") &&
-                !file.name.endsWith(".tmp")
-            ) {
-                val subSuffix = file.name.removePrefix(videoFilename)
-                val targetSubName = "$baseTitle$subSuffix"
-                targetDir.findFile(targetSubName)?.delete()
-                val subFile = targetDir.createFile(targetSubName)
-                if (subFile != null) {
-                    file.inputStream().use { input ->
-                        subFile.openOutputStream().use { output ->
-                            input.copyTo(output)
+
+        if (!isMuxedMkv) {
+            sandboxDir.listFiles()?.forEach { file ->
+                val ext = file.extension.lowercase()
+                if (file.nameWithoutExtension.startsWith(videoFilename) &&
+                    file.name != videoFile.name &&
+                    ext in SIDECAR_SUBTITLE_EXTENSIONS &&
+                    !file.name.endsWith(".part") &&
+                    !file.name.endsWith(".tmp")
+                ) {
+                    val subSuffix = file.name.removePrefix(videoFilename)
+                    val targetSubName = "$baseTitle$subSuffix"
+                    targetDir.findFile(targetSubName)?.delete()
+                    val subFile = targetDir.createFile(targetSubName)
+                    if (subFile != null) {
+                        file.inputStream().use { input ->
+                            subFile.openOutputStream().use { output ->
+                                input.copyTo(output)
+                            }
                         }
                     }
+                }
+            }
+        } else {
+            // Limpiar posibles subtítulos externos sueltos de descargas anteriores
+            targetDir.listFiles().orEmpty().forEach { existing ->
+                val ext = existing.name?.substringAfterLast('.', "")?.lowercase().orEmpty()
+                if (existing.name?.startsWith("$baseTitle.") == true && ext in SIDECAR_SUBTITLE_EXTENSIONS) {
+                    existing.delete()
                 }
             }
         }
 
         val animeDir = provider.getAnimeDir(download.anime.ogTitle, download.source)
 
-        if (isLocalFile(videoFile)) {
-            getLocalFile(videoFile)?.parentFile?.deleteRecursively()
+        if (sandboxDir.exists()) {
+            sandboxDir.deleteRecursively()
         }
 
         download.status = Download.State.DOWNLOADED
@@ -1149,32 +1162,6 @@ class Downloader(
 
         val cacheEntryName = if (useSubfolder) filename else finalName
         cache.addEpisode(cacheEntryName, animeDir, download.anime)
-    }
-
-    private suspend fun copyUniFile(source: UniFile, dest: UniFile, download: Download) {
-        source.openInputStream().use { input ->
-            dest.openOutputStream().use { output ->
-                val buffer = ByteArray(8 * 1024 * 1024)
-                var bytesCopied = 0L
-                val totalBytes = source.length()
-                var read: Int
-                var lastUpdate = System.currentTimeMillis()
-
-                while (input.read(buffer).also { read = it } != -1) {
-                    coroutineContext.ensureActive()
-                    output.write(buffer, 0, read)
-                    bytesCopied += read
-
-                    val now = System.currentTimeMillis()
-                    if (now - lastUpdate > 1000 || bytesCopied == totalBytes) {
-                        download.progress = ((bytesCopied.toDouble() / totalBytes.coerceAtLeast(1L)) * 100).toInt()
-                        notifier.onProgressChange(download)
-                        store.update(download)
-                        lastUpdate = now
-                    }
-                }
-            }
-        }
     }
 
     private fun getHeaders(video: Video): Headers {
