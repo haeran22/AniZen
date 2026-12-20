@@ -305,9 +305,14 @@ class HosterLoader {
                 }
             } else {
                 video
+            } ?: return null
+
+            val enriched = try {
+                eu.kanade.tachiyomi.util.subtitles.SubtitleAutoResolver.enrich(resolvedVideo, source)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                resolvedVideo
             }
 
-            return resolvedVideo?.copy(initialized = true)
+            return enriched.copy(initialized = true)
         }
-    }
-}
