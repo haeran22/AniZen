@@ -316,3 +316,5 @@ class HosterLoader {
 
             return enriched.copy(initialized = true)
         }
+    }
+}
