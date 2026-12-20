@@ -2188,13 +2188,13 @@ class PlayerViewModel @JvmOverloads constructor(
         updatePausedState()
         pause()
 
-        val resolvedVideo = if (selectedHosterState.videoState[videoIndex] != Video.State.READY) {
+        val baseResolvedVideo = if (selectedHosterState.videoState[videoIndex] != Video.State.READY) {
             HosterLoader.getResolvedVideo(source, video)
         } else {
             video
         }
 
-        if (resolvedVideo == null || resolvedVideo.videoUrl.isEmpty()) {
+        if (baseResolvedVideo == null || baseResolvedVideo.videoUrl.isEmpty()) {
             if (currentVideo.value == null) {
                 _hosterState.updateAt(
                     hosterIndex,
@@ -2224,10 +2224,27 @@ class PlayerViewModel @JvmOverloads constructor(
             }
         }
 
+        val resolvedVideo = if (
+            source != null &&
+            isEpisodeOnline.value &&
+            !baseResolvedVideo.videoUrl.startsWith("file://", ignoreCase = true) &&
+            !baseResolvedVideo.videoUrl.startsWith("content://", ignoreCase = true)
+        ) {
+            try {
+                eu.kanade.tachiyomi.util.subtitles.SubtitleAutoResolver.enrich(baseResolvedVideo, source)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                baseResolvedVideo
+            }
+        } else {
+            baseResolvedVideo
+        }
+
         _hosterState.updateAt(
             hosterIndex,
             selectedHosterState.getChangedAt(videoIndex, resolvedVideo, Video.State.READY),
         )
+
 
         _currentVideo.update { _ -> resolvedVideo }
         if (hasLoadedTracks.value) {
