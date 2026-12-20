@@ -195,7 +195,7 @@ class EpisodeLoader {
                 videos
             }
 
-            return sortedVideos.resolveSubtitles(source)
+            return sortedVideos
         }
 
         private suspend fun List<Video>.resolveSubtitles(source: AnimeSource): List<Video> {
