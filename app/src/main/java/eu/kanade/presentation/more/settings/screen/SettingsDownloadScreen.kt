@@ -385,16 +385,29 @@ object SettingsDownloadScreen : SearchableSettings {
         downloadPreferences: DownloadPreferences,
     ): Preference.PreferenceGroup {
         val sourceManager = remember { Injekt.get<tachiyomi.domain.source.service.SourceManager>() }
-        val sources = remember {
+        val sourcePreferences = remember { Injekt.get<eu.kanade.domain.source.service.SourcePreferences>() }
+        val enabledLanguages by sourcePreferences.enabledLanguages().collectAsState()
+        val disabledSources by sourcePreferences.disabledSources().collectAsState()
+
+        val sources = remember(enabledLanguages, disabledSources) {
             sourceManager.getCatalogueSources()
-                .filter { it.id != 0L }
-                .sortedBy { it.name.lowercase() }
+                .filter { src ->
+                    src.id != 0L &&
+                        src !is tachiyomi.source.localanime.LocalAnimeSource &&
+                        src.lang in enabledLanguages &&
+                        src.id.toString() !in disabledSources
+                }
+                .sortedWith(compareBy({ it.name.lowercase() }, { it.lang.lowercase() }))
+        }
+        val formatSourceLabel: (eu.kanade.tachiyomi.animesource.AnimeCatalogueSource) -> String = { src ->
+            "${src.name} (${src.lang.uppercase()})"
         }
         val selectedSourceIdStr = rememberSaveable {
             mutableStateOf(sources.firstOrNull()?.id?.toString().orEmpty())
         }
-        val selectedSourceId = selectedSourceIdStr.value.toLongOrNull() ?: sources.firstOrNull()?.id ?: -1L
-        val selectedSourceName = sources.firstOrNull { it.id == selectedSourceId }?.name ?: "Ninguna"
+        val selectedSource = sources.firstOrNull { it.id.toString() == selectedSourceIdStr.value } ?: sources.firstOrNull()
+        val selectedSourceId = selectedSource?.id ?: -1L
+        val selectedSourceName = selectedSource?.let(formatSourceLabel) ?: "Ninguna"
 
         var showSourcePicker by rememberSaveable { mutableStateOf(false) }
         if (showSourcePicker && sources.isNotEmpty()) {
@@ -402,8 +415,9 @@ object SettingsDownloadScreen : SearchableSettings {
                 onDismissRequest = { showSourcePicker = false },
                 title = { Text("Seleccionar fuente") },
                 text = {
-                    Column {
-                        sources.forEach { src ->
+                    androidx.compose.foundation.lazy.LazyColumn {
+                        items(sources.size) { index ->
+                            val src = sources[index]
                             TextButton(
                                 onClick = {
                                     selectedSourceIdStr.value = src.id.toString()
@@ -412,7 +426,7 @@ object SettingsDownloadScreen : SearchableSettings {
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = src.name,
+                                    text = formatSourceLabel(src),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -451,21 +465,21 @@ object SettingsDownloadScreen : SearchableSettings {
                     ),
                     enabled = selectedSourceId > 0L,
                 ),
-                  Preference.PreferenceItem.ListPreference(
+                Preference.PreferenceItem.ListPreference(
                     pref = concurrentPref,
                     title = "Descargas paralelas (Fuente)",
                     subtitle = "0 = Por defecto (1 / Global)",
                     entries = (listOf(0 to "Por defecto (1 / Global)") + (1..16).map { it to it.toString() }).toMap().toPersistentMap(),
                     enabled = selectedSourceId > 0L,
                 ),
-                            Preference.PreferenceItem.ListPreference(
+                Preference.PreferenceItem.ListPreference(
                     pref = threadsPref,
                     title = "Hilos de descarga (Fuente)",
                     subtitle = "0 = Por defecto (8 / Global)",
                     entries = (listOf(0 to "Por defecto (8 / Global)") + (1..64).map { it to it.toString() }).toMap().toPersistentMap(),
                     enabled = selectedSourceId > 0L,
                 ),
-                                Preference.PreferenceItem.ListPreference(
+                Preference.PreferenceItem.ListPreference(
                     pref = folderStructurePref,
                     title = "Estructura de carpetas (Fuente)",
                     entries = persistentMapOf(
