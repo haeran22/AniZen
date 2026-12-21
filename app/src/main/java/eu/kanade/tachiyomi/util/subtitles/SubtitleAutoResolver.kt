@@ -30,7 +30,7 @@ object SubtitleAutoResolver {
     private val context: Context by lazy { Injekt.get() }
 
     private val SUB_URL_REGEX = Regex(
-        """["']((?:https?:)?//[^"'\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\s<>]*)?|/[^"'\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\s<>]*)?)["']""",
+        """["']((?:https?:)?\\?/\\?/[^"'\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\s<>]*)?|\\?/[^"'\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\s<>]*)?)["']""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -38,6 +38,20 @@ object SubtitleAutoResolver {
         """\.(?:vtt|srt|ass)(?:$|\?|#)""",
         RegexOption.IGNORE_CASE,
     )
+
+    private val LOCAL_PROXY_REGEX = Regex(
+        """^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?/_kp/[^/]+/(https?)/([^/]+)(/.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun unwrapProxyUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        val match = LOCAL_PROXY_REGEX.find(trimmed) ?: return trimmed
+        val scheme = match.groupValues[1].lowercase()
+        val host = match.groupValues[2]
+        val rest = match.groupValues[3]
+        return "$scheme://$host$rest"
+    }
 
     suspend fun enrich(video: Video, source: AnimeSource? = null): Video = withContext(Dispatchers.IO) {
         val existingTracks = video.subtitleTracks.flatMap { StremioSubtitleResolver.resolve(it, video.headers) }
@@ -49,23 +63,31 @@ object SubtitleAutoResolver {
             }
         }
 
+        val realVideoUrl = unwrapProxyUrl(video.videoUrl)
+        val realUrl = unwrapProxyUrl(video.url)
+        val unwrappedVideo = if (realVideoUrl != video.videoUrl || realUrl != video.url) {
+            video.copy(url = realUrl, videoUrl = realVideoUrl)
+        } else {
+            video
+        }
+
         val client = (source as? AnimeHttpSource)?.client ?: networkHelper.client
-        val headers = buildHeaders(video, source)
+        val headers = buildHeaders(unwrappedVideo, source)
         val discovered = mutableListOf<Track>()
 
         // 1. Buscar subtítulos declarados dentro del manifiesto maestro .m3u8
-        if (video.videoUrl.contains(".m3u8", ignoreCase = true) || video.videoUrl.contains("/hls", ignoreCase = true)) {
-            discovered += extractFromHlsMaster(client, video.videoUrl, headers)
+        if (realVideoUrl.contains(".m3u8", ignoreCase = true) || realVideoUrl.contains("/hls", ignoreCase = true)) {
+            discovered += extractFromHlsMaster(client, realVideoUrl, headers)
         }
 
         // 2. Probar rutas directas derivadas de la propia URL del video (ej. Vimeos /hls2/ -> /vtt/)
         if (discovered.isEmpty()) {
-            discovered += probeDerivedVttUrls(client, video.videoUrl, headers)
+            discovered += probeDerivedVttUrls(client, realVideoUrl, headers)
         }
 
-        val embedCandidates = buildEmbedCandidates(video, headers, source)
+        val embedCandidates = buildEmbedCandidates(unwrappedVideo, headers, source)
 
-        // 3. Inspeccionar el HTML/JS estático del reproductor (incluyendo scripts packed eval)
+        // 3. Inspeccionar el HTML/JS estático del reproductor (video.url, Referer o vimeos.net/embed)
         if (discovered.isEmpty()) {
             for (embedUrl in embedCandidates) {
                 val found = extractFromEmbedHtml(client, embedUrl, headers)
@@ -76,7 +98,7 @@ object SubtitleAutoResolver {
             }
         }
 
-        // 4. Sniffer WebView + Extractor de window.player / jwplayer() / <track> DOM
+        // 4. Sniffer WebView + Extractor de window.player / window.playerInstance / <track> DOM
         if (discovered.isEmpty() && embedCandidates.isNotEmpty()) {
             for (embedUrl in embedCandidates) {
                 val found = sniffFromWebView(embedUrl, headers)
@@ -89,11 +111,11 @@ object SubtitleAutoResolver {
 
         if (discovered.isEmpty()) return@withContext video
 
-        val uniqueTracks = discovered
+        val resolved = discovered
             .distinctBy { it.url.substringBefore("?").lowercase() }
             .flatMap { StremioSubtitleResolver.resolve(it, headers) }
 
-        video.copy(subtitleTracks = uniqueTracks)
+        video.copy(subtitleTracks = resolved)
     }
 
     private fun probeDerivedVttUrls(
@@ -120,13 +142,19 @@ object SubtitleAutoResolver {
         val found = mutableListOf<Track>()
         val seenSnippets = HashSet<String>()
 
+        val probeHeaders = if (host.contains("vimeos.net", ignoreCase = true) && headers["Referer"] == null) {
+            headers.newBuilder().add("Referer", "https://lamovie.link/").build()
+        } else {
+            headers
+        }
+
         for ((label, suffixes) in langGroups) {
             for (suffix in suffixes) {
                 val candidateUrl = "$host/vtt/$shardPath/${fileId}_$suffix.vtt"
                 val snippet = runCatching {
                     val req = Request.Builder()
                         .url(candidateUrl)
-                        .headers(headers)
+                        .headers(probeHeaders)
                         .build()
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use null
@@ -158,13 +186,13 @@ object SubtitleAutoResolver {
         val candidates = mutableListOf<String>()
 
         fun addCandidate(raw: String?) {
-            val url = raw?.trim().orEmpty()
+            val url = unwrapProxyUrl(raw.orEmpty())
             if (url.startsWith("http", ignoreCase = true) && url != video.videoUrl) {
                 candidates.add(url)
             }
         }
 
-        val referer = headers["Referer"]
+        val referer = headers["Referer"]?.let(::unwrapProxyUrl)
         val origin = headers["Origin"]
         val sourceName = source?.name.orEmpty()
 
@@ -252,10 +280,7 @@ object SubtitleAutoResolver {
                 resp.body.string()
             }
 
-            val unpacked = unpackJs(html)
-            val searchable = if (unpacked.isNotBlank()) "$html\n$unpacked" else html
-
-            SUB_URL_REGEX.findAll(searchable)
+            SUB_URL_REGEX.findAll(html)
                 .mapNotNull { match ->
                     val raw = match.groupValues.getOrNull(1)?.replace("\\/", "/") ?: return@mapNotNull null
                     val fullUrl = resolveUrl(embedUrl, raw)
@@ -264,39 +289,6 @@ object SubtitleAutoResolver {
                 }
                 .toList()
         }.getOrDefault(emptyList())
-    }
-
-    private fun unpackJs(html: String): String {
-        val packedRegex = Regex(
-            """eval\(function\(p,a,c,k,e,[dr]\)\{.*?\}\('(.*?)',\s*(\d+),\s*(\d+),\s*'([^']+)'\.split\('\|'\)""",
-            RegexOption.DOT_MATCHES_ALL,
-        )
-        val out = StringBuilder()
-        for (match in packedRegex.findAll(html)) {
-            runCatching {
-                var p = match.groupValues[1]
-                val a = match.groupValues[2].toInt()
-                val c = match.groupValues[3].toInt()
-                val k = match.groupValues[4].split('|')
-
-                fun encodeBase(num: Int, radix: Int): String {
-                    val first = if (num < radix) "" else encodeBase(num / radix, radix)
-                    val rem = num % radix
-                    val second = if (rem > 35) (rem + 29).toChar().toString() else rem.toString(36)
-                    return first + second
-                }
-
-                for (i in c - 1 downTo 0) {
-                    val word = k.getOrNull(i).orEmpty()
-                    if (word.isNotEmpty()) {
-                        val token = encodeBase(i, a)
-                        p = p.replace(Regex("""\b$token\b"""), word)
-                    }
-                }
-                out.append(p).append('\n')
-            }
-        }
-        return out.toString()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -360,7 +352,7 @@ object SubtitleAutoResolver {
         """.trimIndent()
 
         try {
-            withTimeoutOrNull(4500L) {
+            withTimeoutOrNull(5000L) {
                 val wv = WebView(context).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
@@ -394,11 +386,11 @@ object SubtitleAutoResolver {
                                 if (captured.isNotEmpty()) {
                                     doneSignal.complete(Unit)
                                 } else {
-                                    view.postDelayed({ pollJwPlayer(attempt + 1) }, 400L)
+                                    view.postDelayed({ pollJwPlayer(attempt + 1) }, 450L)
                                 }
                             }
                         }
-                        view?.postDelayed({ pollJwPlayer(0) }, 400L)
+                        view?.postDelayed({ pollJwPlayer(0) }, 500L)
                     }
                 }
 
@@ -409,9 +401,7 @@ object SubtitleAutoResolver {
                 wv.loadUrl(embedUrl, headerMap)
 
                 doneSignal.await()
-                if (captured.isNotEmpty()) {
-                    delay(450L)
-                }
+                delay(350L)
             }
         } catch (_: Throwable) {
         } finally {
