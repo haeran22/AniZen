@@ -695,7 +695,14 @@ class Downloader(
                 }
 
                 val resolvedMediaFire = resolveMediaFireVideo(download.video ?: video)
-                val enrichedVideo = kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                val sourceNameLower = download.source?.name.orEmpty().lowercase()
+                val isLaMovie = "lamovie" in sourceNameLower ||
+                    "la.movie" in sourceNameLower ||
+                    resolvedMediaFire.url.contains("la.movie", ignoreCase = true) ||
+                    resolvedMediaFire.videoUrl.contains("la.movie", ignoreCase = true)
+                val enrichTimeoutMs = if (isLaMovie) 15_000L else 4_500L
+
+                val enrichedVideo = kotlinx.coroutines.withTimeoutOrNull(enrichTimeoutMs) {
                     eu.kanade.tachiyomi.util.subtitles.SubtitleAutoResolver.enrich(
                         resolvedMediaFire,
                         download.source as? AnimeSource,
@@ -703,6 +710,7 @@ class Downloader(
                 } ?: resolvedMediaFire
                 download.video = enrichedVideo
                 val effectiveVideo = enrichedVideo
+
 
                 val baseSourceClient = (download.source as? HttpSource)?.client
                 val fastSourceClient = if (baseSourceClient != null) {
