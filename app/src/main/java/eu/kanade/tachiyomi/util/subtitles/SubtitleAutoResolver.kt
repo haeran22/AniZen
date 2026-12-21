@@ -30,7 +30,7 @@ object SubtitleAutoResolver {
     private val context: Context by lazy { Injekt.get() }
 
     private val SUB_URL_REGEX = Regex(
-        """["']((?:https?:)?\\?/\\?/[^"'\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\s<>]*)?|\\?/[^"'\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\s<>]*)?)["']""",
+        """["']((?:https?:)?//[^"'\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\s<>]*)?|/[^"'\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\s<>]*)?)["']""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -65,7 +65,7 @@ object SubtitleAutoResolver {
 
         val embedCandidates = buildEmbedCandidates(video, headers, source)
 
-        // 3. Inspeccionar el HTML/JS estático (incluyendo scripts packed eval)
+        // 3. Inspeccionar el HTML/JS estático del reproductor (incluyendo scripts packed eval)
         if (discovered.isEmpty()) {
             for (embedUrl in embedCandidates) {
                 val found = extractFromEmbedHtml(client, embedUrl, headers)
@@ -89,56 +89,11 @@ object SubtitleAutoResolver {
 
         if (discovered.isEmpty()) return@withContext video
 
-        val resolved = discovered.flatMap { StremioSubtitleResolver.resolve(it, headers) }
-        val uniqueTracks = deduplicateTracks(client, resolved, headers)
+        val uniqueTracks = discovered
+            .distinctBy { it.url.substringBefore("?").lowercase() }
+            .flatMap { StremioSubtitleResolver.resolve(it, headers) }
 
         video.copy(subtitleTracks = uniqueTracks)
-    }
-
-    private fun deduplicateTracks(
-        client: okhttp3.OkHttpClient,
-        tracks: List<Track>,
-        headers: Headers,
-    ): List<Track> {
-        if (tracks.isEmpty()) return emptyList()
-        val seenUrls = HashSet<String>()
-        val seenFingerprints = HashSet<String>()
-        val result = mutableListOf<Track>()
-
-        for (track in tracks) {
-            val cleanUrl = track.url.trim()
-            if (cleanUrl.isBlank()) continue
-            val baseNoQuery = cleanUrl.substringBefore("?").lowercase()
-            if (!seenUrls.add(baseNoQuery)) continue
-
-            val fingerprint = fetchSubtitleFingerprint(client, cleanUrl, headers)
-            if (fingerprint != null && !seenFingerprints.add(fingerprint)) continue
-
-            result.add(track)
-        }
-        return result
-    }
-
-    private fun fetchSubtitleFingerprint(
-        client: okhttp3.OkHttpClient,
-        url: String,
-        headers: Headers,
-    ): String? {
-        if (!url.startsWith("http", ignoreCase = true)) return null
-        return runCatching {
-            val req = Request.Builder()
-                .url(url)
-                .headers(headers)
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val snippet = resp.body.string()
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                    .take(220)
-                snippet.takeIf { it.length >= 20 }
-            }
-        }.getOrNull()
     }
 
     private fun probeDerivedVttUrls(
@@ -287,7 +242,7 @@ object SubtitleAutoResolver {
     ): List<Track> {
         return runCatching {
             val reqHeaders = if (embedUrl.contains("vimeos.net", ignoreCase = true) && headers["Referer"] == null) {
-                headers.newBuilder().add("Referer", "https://la.movie/").build()
+                headers.newBuilder().add("Referer", "https://lamovie.link/").build()
             } else {
                 headers
             }
@@ -350,8 +305,7 @@ object SubtitleAutoResolver {
         headers: Headers,
     ): List<Track> = withContext(Dispatchers.Main) {
         val captured = CopyOnWriteArrayList<Track>()
-        val firstHitSignal = CompletableDeferred<Unit>()
-        val pageDoneSignal = CompletableDeferred<Unit>()
+        val doneSignal = CompletableDeferred<Unit>()
         var webView: WebView? = null
 
         val jwProbeJs = """
@@ -406,7 +360,7 @@ object SubtitleAutoResolver {
         """.trimIndent()
 
         try {
-            withTimeoutOrNull(8000L) {
+            withTimeoutOrNull(4500L) {
                 val wv = WebView(context).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
@@ -423,7 +377,7 @@ object SubtitleAutoResolver {
                         val reqUrl = request?.url?.toString().orEmpty()
                         if (reqUrl.isNotBlank() && SUB_EXT_REGEX.containsMatchIn(reqUrl)) {
                             captured.add(Track(reqUrl, guessLabelFromUrl(reqUrl)))
-                            firstHitSignal.complete(Unit)
+                            doneSignal.complete(Unit)
                         }
                         return super.shouldInterceptRequest(view, request)
                     }
@@ -431,32 +385,33 @@ object SubtitleAutoResolver {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         fun pollJwPlayer(attempt: Int) {
-                            if (pageDoneSignal.isCompleted || attempt > 12) {
-                                pageDoneSignal.complete(Unit)
+                            if (doneSignal.isCompleted || attempt > 6) {
+                                doneSignal.complete(Unit)
                                 return
                             }
                             view?.evaluateJavascript(jwProbeJs) { rawJson ->
                                 parseJwTracksJson(rawJson, embedUrl, captured)
                                 if (captured.isNotEmpty()) {
-                                    firstHitSignal.complete(Unit)
-                                    pageDoneSignal.complete(Unit)
+                                    doneSignal.complete(Unit)
                                 } else {
-                                    view.postDelayed({ pollJwPlayer(attempt + 1) }, 500L)
+                                    view.postDelayed({ pollJwPlayer(attempt + 1) }, 400L)
                                 }
                             }
                         }
-                        view?.postDelayed({ pollJwPlayer(0) }, 600L)
+                        view?.postDelayed({ pollJwPlayer(0) }, 400L)
                     }
                 }
 
                 val headerMap = mutableMapOf<String, String>()
                 val effectiveReferer = headers["Referer"]
-                    ?: if (embedUrl.contains("vimeos.net", ignoreCase = true)) "https://la.movie/" else null
+                    ?: if (embedUrl.contains("vimeos.net", ignoreCase = true)) "https://lamovie.link/" else null
                 effectiveReferer?.let { headerMap["Referer"] = it }
                 wv.loadUrl(embedUrl, headerMap)
 
-                firstHitSignal.await()
-                delay(900L)
+                doneSignal.await()
+                if (captured.isNotEmpty()) {
+                    delay(450L)
+                }
             }
         } catch (_: Throwable) {
         } finally {
