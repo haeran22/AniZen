@@ -1413,12 +1413,20 @@ class Downloader(
 
         val baseClient = (download.source as? HttpSource)?.client
         val sourceName = download.source?.name.orEmpty().lowercase()
+        val customDispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 32
+        }
         val httpClient = when {
-            "anizone" in sourceName -> networkHelper.downloadClient
-            baseClient != null -> baseClient.newBuilder()
-                .dispatcher(networkHelper.downloadClient.dispatcher)
+            "anizone" in sourceName -> networkHelper.downloadClient.newBuilder()
+                .dispatcher(customDispatcher)
                 .build()
-            else -> networkHelper.downloadClient
+            baseClient != null -> baseClient.newBuilder()
+                .dispatcher(customDispatcher)
+                .build()
+            else -> networkHelper.downloadClient.newBuilder()
+                .dispatcher(customDispatcher)
+                .build()
         }
         val headers = getHeaders(video)
 
@@ -1610,12 +1618,68 @@ class Downloader(
                 return localM3u8.absolutePath
             } else {
                 val directFile = File(sandboxDir, "${filename}_${prefix}_direct.tmp")
-                downloadToFile(streamUrl, directFile)
-                totalDownloadedBytes.add(directFile.length())
-                if (isVideo) notifyThrottledProgress(80)
+                var totalSize = -1L
+                try {
+                    val headReq = okhttp3.Request.Builder().url(streamUrl).headers(headers).head().build()
+                    httpClient.newCall(headReq).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            totalSize = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                        }
+                    }
+                } catch (_: Exception) {}
+
+                val threads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 32)
+                if (totalSize > 1024 * 1024 && threads > 1) {
+                    val partSize = totalSize / threads
+                    val partFiles = (0 until threads).map { i -> File(sandboxDir, "${filename}_${prefix}_part$i.tmp") }
+                    coroutineScope {
+                        (0 until threads).map { i ->
+                            async(Dispatchers.IO) {
+                                val start = i * partSize
+                                val end = if (i == threads - 1) totalSize - 1 else (i + 1) * partSize - 1
+                                retry(times = 3) {
+                                    val req = okhttp3.Request.Builder()
+                                        .url(streamUrl)
+                                        .headers(headers)
+                                        .header("Range", "bytes=$start-$end")
+                                        .build()
+                                    httpClient.newCall(req).execute().use { resp ->
+                                        if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                                        resp.body.byteStream().use { input ->
+                                            partFiles[i].outputStream().use { output ->
+                                                val buf = ByteArray(256 * 1024)
+                                                var r: Int
+                                                while (input.read(buf).also { r = it } != -1) {
+                                                    output.write(buf, 0, r)
+                                                    totalDownloadedBytes.add(r.toLong())
+                                                    if (isVideo) {
+                                                        notifyThrottledProgress(((totalDownloadedBytes.sum() * 80) / totalSize).toInt())
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }.awaitAll()
+                    }
+                    java.io.FileOutputStream(directFile).use { out ->
+                        partFiles.forEach { pf ->
+                            if (pf.exists()) {
+                                pf.inputStream().use { it.copyTo(out) }
+                                pf.delete()
+                            }
+                        }
+                    }
+                } else {
+                    downloadToFile(streamUrl, directFile)
+                    totalDownloadedBytes.add(directFile.length())
+                    if (isVideo) notifyThrottledProgress(80)
+                }
                 return directFile.absolutePath
             }
         }
+
 
         fun cleanupTempFiles() {
             sandboxDir.listFiles()?.forEach { f ->
