@@ -1411,21 +1411,21 @@ class Downloader(
         val outFile = File(sandboxDir, "$filename.mkv")
         outFile.delete()
 
-        val baseClient = (download.source as? HttpSource)?.client
+           val baseClient = (download.source as? HttpSource)?.client ?: networkHelper.downloadClient
         val sourceName = download.source?.name.orEmpty().lowercase()
         val customDispatcher = okhttp3.Dispatcher().apply {
-            maxRequests = 64
-            maxRequestsPerHost = 32
+            maxRequests = 96
+            maxRequestsPerHost = 48
         }
+        val customPool = okhttp3.ConnectionPool(48, 5, java.util.concurrent.TimeUnit.MINUTES)
         val httpClient = when {
             "anizone" in sourceName -> networkHelper.downloadClient.newBuilder()
                 .dispatcher(customDispatcher)
+                .connectionPool(customPool)
                 .build()
-            baseClient != null -> baseClient.newBuilder()
+            else -> baseClient.newBuilder()
                 .dispatcher(customDispatcher)
-                .build()
-            else -> networkHelper.downloadClient.newBuilder()
-                .dispatcher(customDispatcher)
+                .connectionPool(customPool)
                 .build()
         }
         val headers = getHeaders(video)
@@ -1592,10 +1592,12 @@ class Downloader(
                 }
                 val videoSegsDone = java.util.concurrent.atomic.AtomicInteger(0)
 
-                // Hilos configurados para esta fuente (o 8 por defecto)
-                val safeThreads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 64)
+                 // Hilos configurados para esta fuente (32 para segmentos pequeños de audio)
+                val baseThreads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 64)
+                val safeThreads = if (isVideo) baseThreads else maxOf(baseThreads, 32)
                 download.activeThreads = safeThreads
                 val dispatcher = Dispatchers.IO.limitedParallelism(safeThreads)
+
 
                 coroutineScope {
                     segmentUrls.map { (idx, segUrl) ->
