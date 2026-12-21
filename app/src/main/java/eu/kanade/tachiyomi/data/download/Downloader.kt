@@ -583,21 +583,51 @@ class Downloader(
     }
     // ANZ <--
 
-    private fun detectEngineType(video: Video): String {
+    private fun isHlsStreamByProbe(video: Video, client: okhttp3.OkHttpClient): Boolean {
+        val url = video.videoUrl
+        if (url.contains("m3u8", ignoreCase = true) ||
+            url.contains("/hls/", ignoreCase = true) ||
+            url.contains("/oppai/") ||
+            url.contains("/proxy/oppai/")
+        ) {
+            return true
+        }
+        val cleanPath = url.substringBefore("?").lowercase()
+        if (cleanPath.endsWith(".mp4") || cleanPath.endsWith(".mkv") || cleanPath.endsWith(".webm") || cleanPath.endsWith(".mpd")) {
+            return false
+        }
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .headers(getHeaders(video))
+                .header("Range", "bytes=0-127")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val contentType = resp.header("Content-Type").orEmpty()
+                if (contentType.contains("mpegurl", ignoreCase = true)) {
+                    return@use true
+                }
+                val peek = resp.peekBody(128).string()
+                peek.trimStart().startsWith("#EXTM3U")
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun detectEngineType(video: Video, client: okhttp3.OkHttpClient = networkHelper.downloadClient): String {
         return when {
             video.videoUrl.startsWith("magnet") || video.videoUrl.endsWith(".torrent") -> "Torrent"
             // ANZ -->
             video.audioTracks.isNotEmpty() -> "DASH"
             // ANZ <--
-            video.videoUrl.contains("m3u8", ignoreCase = true) ||
-                video.videoUrl.contains("/hls/", ignoreCase = true) ||
-                video.videoUrl.contains("/oppai/") ||
-                video.videoUrl.contains("/proxy/oppai/") -> "HLS"
+            isHlsStreamByProbe(video, client) -> "HLS"
             video.videoUrl.contains(".mpd") ||
                 (video.videoUrl.contains("/playback/") && !video.videoUrl.contains(".mp4")) -> "DASH"
             else -> "Normal"
         }
     }
+
 
     private suspend fun downloadEpisode(download: Download) {
         val previousState = download.interruptedState ?: download.status
@@ -665,14 +695,25 @@ class Downloader(
                 }
 
                 val resolvedMediaFire = resolveMediaFireVideo(download.video ?: video)
-                val enrichedVideo = eu.kanade.tachiyomi.util.subtitles.SubtitleAutoResolver.enrich(
-                    resolvedMediaFire,
-                    download.source as? AnimeSource,
-                )
+                val enrichedVideo = kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                    eu.kanade.tachiyomi.util.subtitles.SubtitleAutoResolver.enrich(
+                        resolvedMediaFire,
+                        download.source as? AnimeSource,
+                    )
+                } ?: resolvedMediaFire
                 download.video = enrichedVideo
                 val effectiveVideo = enrichedVideo
 
-                download.engineType = detectEngineType(effectiveVideo)
+                val baseSourceClient = (download.source as? HttpSource)?.client
+                val fastSourceClient = if (baseSourceClient != null) {
+                    baseSourceClient.newBuilder()
+                        .dispatcher(networkHelper.downloadClient.dispatcher)
+                        .build()
+                } else {
+                    networkHelper.downloadClient
+                }
+
+                download.engineType = detectEngineType(effectiveVideo, fastSourceClient)
 
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
 
@@ -687,16 +728,6 @@ class Downloader(
                 if (useExternalForSource) {
                     val success = externalDownload(download, animeDir, episodeDirname)
                     if (success) return else throw Exception("Could not open external downloader")
-                }
-
-
-                              val baseSourceClient = (download.source as? HttpSource)?.client
-                val fastSourceClient = if (baseSourceClient != null) {
-                    baseSourceClient.newBuilder()
-                        .dispatcher(networkHelper.downloadClient.dispatcher)
-                        .build()
-                } else {
-                    networkHelper.downloadClient
                 }
 
                 val videoFile = try {
@@ -1450,7 +1481,10 @@ class Downloader(
             prefix: String,
             isVideo: Boolean,
         ): String {
-            if (streamUrl.contains(".m3u8")) {
+            val isHls = streamUrl.contains(".m3u8", ignoreCase = true) ||
+                (isVideo && download.engineType == "HLS") ||
+                isHlsStreamByProbe(video.copy(videoUrl = streamUrl), httpClient)
+            if (isHls) {
                 val hlsDir = File(sandboxDir, "${filename}_${prefix}_hls").apply {
                     deleteRecursively()
                     mkdirs()
