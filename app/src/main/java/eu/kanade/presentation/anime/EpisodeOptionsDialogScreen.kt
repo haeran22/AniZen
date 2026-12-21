@@ -83,10 +83,12 @@ import eu.kanade.tachiyomi.util.subtitles.SubtitleDownloader
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchUI
@@ -258,47 +260,53 @@ class EpisodeOptionsDialogScreenModel(
             try {
                 val defaultSelector = eu.kanade.tachiyomi.ui.player.utils.DefaultStreamPreferenceStore(playerPreferences).getEffectiveSelector(animeId)
 
-                hosterList.mapIndexed { hosterIdx, hoster ->
+                val jobs = hosterList.mapIndexed { hosterIdx, hoster ->
                     async {
-                        val hosterState = EpisodeLoader.loadHosterVideos(source, hoster)
+                        val hosterState = withTimeoutOrNull(10_000L) {
+                            EpisodeLoader.loadHosterVideos(source, hoster)
+                        } ?: HosterState.Error(hoster.hosterName)
 
                         _hosterState.updateAt(hosterIdx, hosterState)
 
-                        if (defaultSelector.isBlank() && hosterState is HosterState.Ready) {
-                            val prefIndex = hosterState.videoList.indexOfFirst { it.preferred }
-                            if (prefIndex != -1) {
-                                if (hasFoundPreferredVideo.compareAndSet(false, true)) {
-                                    val success =
-                                        loadVideo(source, hosterState.videoList[prefIndex], hosterIdx, prefIndex)
-                                    if (!success) {
-                                        hasFoundPreferredVideo.set(false)
-                                    }
+                        if (hosterState is HosterState.Ready && hosterState.videoList.isNotEmpty()) {
+                            val targetIndex = if (defaultSelector.isNotBlank()) {
+                                val statesSnapshot = _hosterState.value?.getOrNull().orEmpty()
+                                val match = eu.kanade.tachiyomi.ui.player.utils.DefaultStreamSelector
+                                    .findRankedInHosters(defaultSelector, statesSnapshot)
+                                    .firstOrNull { it.first == hosterIdx }
+                                match?.second ?: -1
+                            } else {
+                                hosterState.videoList.indexOfFirst { it.preferred }
+                            }
+
+                            if (targetIndex != -1 && hasFoundPreferredVideo.compareAndSet(false, true)) {
+                                val success = loadVideo(source, hosterState.videoList[targetIndex], hosterIdx, targetIndex)
+                                if (!success) {
+                                    hasFoundPreferredVideo.set(false)
                                 }
                             }
                         }
                     }
-                }.awaitAll()
+                }
 
-                if (!hasFoundPreferredVideo.get() && defaultSelector.isNotBlank()) {
-                    val states = hosterState.value?.getOrNull().orEmpty()
-                    val strictRanked = eu.kanade.tachiyomi.ui.player.utils.DefaultStreamSelector.findRankedInHosters(defaultSelector, states)
-                    val ranked = strictRanked + eu.kanade.tachiyomi.ui.player.utils.DefaultStreamSelector.findRankedInHostersRelaxed(defaultSelector, states)
-                        .filter { it !in strictRanked }
-
-                    for ((hIdx, vIdx) in ranked.distinct()) {
-                        val ready = states.getOrNull(hIdx) as? HosterState.Ready ?: continue
-                        val video = ready.videoList.getOrNull(vIdx) ?: continue
-                        if (hasFoundPreferredVideo.compareAndSet(false, true)) {
-                            val success = loadVideo(source, video, hIdx, vIdx)
-                            if (success) break
+                delay(4_000L)
+                if (!hasFoundPreferredVideo.get()) {
+                    val currentStates = hosterState.value?.getOrNull().orEmpty()
+                    val (bestHIdx, bestVIdx) = HosterLoader.selectBestVideo(currentStates, defaultSelector)
+                    if (bestHIdx != -1 && hasFoundPreferredVideo.compareAndSet(false, true)) {
+                        val video = (currentStates[bestHIdx] as HosterState.Ready).videoList[bestVIdx]
+                        val success = loadVideo(source, video, bestHIdx, bestVIdx)
+                        if (!success) {
                             hasFoundPreferredVideo.set(false)
                         }
                     }
                 }
 
+                jobs.awaitAll()
+
                 if (hasFoundPreferredVideo.compareAndSet(false, true)) {
                     val hosterStateList = hosterState.value!!.getOrThrow()
-                    val (hosterIdx, videoIdx) = HosterLoader.selectBestVideo(hosterStateList)
+                    val (hosterIdx, videoIdx) = HosterLoader.selectBestVideo(hosterStateList, defaultSelector)
                     if (hosterIdx == -1) {
                         _hosterState.update { _ ->
                             Result.failure(NoSuchElementException("No available videos"))
@@ -958,11 +966,10 @@ private fun QualityOptions(
                 onIntPlayerClicked()
                 closeMenu()
             },
-
         )
         ClickableRow(
-            text = stringResource(AMR.strings.action_cast), // Texto para la nueva opción
-            icon = Icons.Outlined.Cast, // Icono para la nueva opción
+            text = stringResource(AMR.strings.action_cast),
+            icon = Icons.Outlined.Cast,
             onClick = {
                 onCastClicked()
                 closeMenu()
@@ -1055,10 +1062,8 @@ private fun sendEpisodesToCast(
             .build()
         val mediaStatus = remoteMediaClient.mediaStatus
         if (mediaStatus != null && mediaStatus.playerState == MediaStatus.PLAYER_STATE_PLAYING) {
-            // Si hay un video reproduciéndose, agregar el nuevo video a la cola
             remoteMediaClient.queueAppendItem(mediaQueueItem, null)
         } else {
-            // Si no hay un video reproduciéndose, cargar el video directamente
             val mediaLoadRequestData = MediaLoadRequestData.Builder()
                 .setMediaInfo(mediaInfo)
                 .setCurrentTime(lastSecondSeen)
@@ -1070,4 +1075,4 @@ private fun sendEpisodesToCast(
     }
 }
 
-// End tail cast0
+// End tail cast
