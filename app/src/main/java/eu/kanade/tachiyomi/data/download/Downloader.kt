@@ -718,10 +718,11 @@ class Downloader(
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
 
                 try {
-                    downloadSubtitles(effectiveVideo, sandboxDir, videoFilename)
+                    downloadSubtitles(effectiveVideo, sandboxDir, videoFilename, download.source as? AnimeSource)
                 } catch (e: Exception) {
                     logcat(LogPriority.WARN, e) { "Subtitles failed but continuing download: ${e.message}" }
                 }
+
 
                 val useExternalForSource = download.changeDownloader ||
                     preferences.effectiveUseExternalDownloader(download.source.id)
@@ -802,11 +803,21 @@ class Downloader(
         }
     }
 
-    private suspend fun downloadSubtitles(video: Video, sandboxDir: File, videoFilename: String) {
+    private suspend fun downloadSubtitles(
+        video: Video,
+        sandboxDir: File,
+        videoFilename: String,
+        source: AnimeSource? = null,
+    ) {
         if (video.subtitleTracks.isEmpty()) return
 
-        val client = networkHelper.client
+        val client = (source as? HttpSource)?.client ?: networkHelper.client
         val headers = getHeaders(video)
+        val fallbackHeaders = headers.newBuilder()
+            .removeAll("Referer")
+            .removeAll("Origin")
+            .build()
+
         coroutineScope {
             video.subtitleTracks.forEach { originalTrack ->
                 launch {
@@ -840,9 +851,15 @@ class Downloader(
                             return@forEach
                         }
 
+                        var useFallbackHeaders = false
                         retry(times = 3) {
-                            val req = Request.Builder().url(track.url).headers(headers).build()
+                            val reqHeaders = if (useFallbackHeaders) fallbackHeaders else headers
+                            val req = Request.Builder().url(track.url).headers(reqHeaders).build()
                             client.newCall(req).execute().use { res ->
+                                if (res.code == 403 && !useFallbackHeaders) {
+                                    useFallbackHeaders = true
+                                    throw IOException("Retrying subtitle with fallback headers (403)")
+                                }
                                 if (!res.isSuccessful) throw IOException("Failed to download subtitle: ${res.code}")
                                 res.body?.byteStream()?.use { input ->
                                     java.io.FileOutputStream(subFile).use { output ->
@@ -1140,9 +1157,8 @@ class Downloader(
             }
         }
 
-        // Copiar subtítulos externos solo si el archivo final NO es un .mkv con subtítulos incrustados
-        val isMuxedMkv = finalExt.equals("mkv", ignoreCase = true) &&
-            (overrideExt == "mkv" || preferences.remuxSidecarSubtitles().get())
+        // Copiar subtítulos externos solo si el archivo final NO fue remuxeado a MKV con subtítulos incrustados
+        val isMuxedMkv = overrideExt.equals("mkv", ignoreCase = true)
         val videoFilename = DiskUtil.buildValidFilename(download.episode.name)
         val sandboxDir = getLocalFile(videoFile)?.parentFile ?: File(context.getExternalFilesDir("downloads"), filename)
 
