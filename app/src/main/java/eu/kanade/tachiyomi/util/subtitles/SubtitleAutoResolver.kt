@@ -66,7 +66,7 @@ object SubtitleAutoResolver {
         val realVideoUrl = unwrapProxyUrl(video.videoUrl)
         val realUrl = unwrapProxyUrl(video.url)
         val unwrappedVideo = if (realVideoUrl != video.videoUrl || realUrl != video.url) {
-            video.copy(url = realUrl, videoUrl = realVideoUrl)
+            video.copy(videoUrl = realVideoUrl)
         } else {
             video
         }
@@ -85,7 +85,7 @@ object SubtitleAutoResolver {
             discovered += probeDerivedVttUrls(client, realVideoUrl, headers)
         }
 
-        val embedCandidates = buildEmbedCandidates(unwrappedVideo, headers, source)
+        val embedCandidates = buildEmbedCandidates(unwrappedVideo, realUrl, headers, source)
 
         // 3. Inspeccionar el HTML/JS estático del reproductor (video.url, Referer o vimeos.net/embed)
         if (discovered.isEmpty()) {
@@ -180,6 +180,7 @@ object SubtitleAutoResolver {
 
     private fun buildEmbedCandidates(
         video: Video,
+        unwrappedUrl: String,
         headers: Headers,
         source: AnimeSource?,
     ): List<String> {
@@ -196,7 +197,7 @@ object SubtitleAutoResolver {
         val origin = headers["Origin"]
         val sourceName = source?.name.orEmpty()
 
-        val allText = listOfNotNull(video.url, video.videoUrl, referer, origin, sourceName).joinToString(" ")
+        val allText = listOfNotNull(unwrappedUrl, video.videoUrl, referer, origin, sourceName).joinToString(" ")
         val isVimeosOrLaMovie = allText.contains("vimeos.net", ignoreCase = true) ||
             allText.contains("lamovie", ignoreCase = true) ||
             allText.contains("la.movie", ignoreCase = true)
@@ -216,7 +217,7 @@ object SubtitleAutoResolver {
             }
         }
 
-        addCandidate(video.url)
+        addCandidate(unwrappedUrl)
 
         if (!referer.isNullOrBlank()) {
             val path = runCatching { URI(referer).path.orEmpty() }.getOrDefault("")
