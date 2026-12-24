@@ -734,13 +734,15 @@ class Downloader(
                     if (success) return else throw Exception("Could not open external downloader")
                 }
 
-                val videoFile = try {
+                                val videoFile = try {
                     when (download.engineType) {
                         "Torrent" -> torrentDownload(download, sandboxDir, videoFilename)
+                        "HLS_MUX" -> anikkuFallbackDownload(download, effectiveVideo, sandboxDir, videoFilename)
                         "HLS" -> nativeHlsDownload(download, sandboxDir, videoFilename, customClient = fastSourceClient)
                         "DASH" -> UniFile.fromFile(nativeDashMuxDownload(download, sandboxDir, videoFilename))!!
                         else -> internalDownload(download, sandboxDir, videoFilename)
                     }
+
                 } catch (primaryError: Exception) {
                     if (primaryError is CancellationException || download.engineType == "Torrent") {
                         throw primaryError
