@@ -22,6 +22,8 @@ const val PREF_DOH_CONTROLD = 10
 const val PREF_DOH_NJALLA = 11
 const val PREF_DOH_SHECAN = 12
 const val PREF_DOH_LIBREDNS = 13
+const val PREF_DOH_CLOUDFLARE_IPV4 = 14
+
 
 fun OkHttpClient.Builder.dohCloudflare() = dns(
     DnsOverHttps.Builder().client(build())
@@ -197,3 +199,46 @@ fun OkHttpClient.Builder.dohLibreDNS() = dns(
         )
         .build(),
 )
+fun OkHttpClient.Builder.dohCloudflareIpv4(): OkHttpClient.Builder {
+    val doh = DnsOverHttps.Builder()
+        .client(build())
+       .url(
+    okhttp3.HttpUrl.Builder()
+        .scheme("https")
+        .host("one.one.one.one")
+        .addPathSegment("dns-query")
+        .build(),
+)
+        .bootstrapDnsHosts(
+            InetAddress.getByName("1.1.1.1"),
+            InetAddress.getByName("1.0.0.1"),
+        )
+        .includeIPv6(false)
+        .resolvePrivateAddresses(true)
+        .build()
+
+    return dns(
+        object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                val lower = hostname.lowercase()
+                if (
+                    lower == "localhost" ||
+                    lower == "127.0.0.1" ||
+                    lower == "::1" ||
+                    lower.endsWith(".local") ||
+                    lower.startsWith("192.168.") ||
+                    lower.startsWith("10.")
+                ) {
+                    return okhttp3.Dns.SYSTEM.lookup(hostname)
+                }
+                return runCatching {
+                    doh.lookup(hostname).filterIsInstance<java.net.Inet4Address>().ifEmpty {
+                        okhttp3.Dns.SYSTEM.lookup(hostname)
+                    }
+                }.getOrElse {
+                    okhttp3.Dns.SYSTEM.lookup(hostname)
+                }
+            }
+        },
+    )
+}
