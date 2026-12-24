@@ -615,11 +615,13 @@ class Downloader(
         }
     }
 
-    private fun detectEngineType(video: Video, client: okhttp3.OkHttpClient = networkHelper.downloadClient): String {
+        private fun detectEngineType(video: Video, client: okhttp3.OkHttpClient = networkHelper.downloadClient): String {
         return when {
             video.videoUrl.startsWith("magnet") || video.videoUrl.endsWith(".torrent") -> "Torrent"
             // ANZ -->
-            video.audioTracks.isNotEmpty() -> "DASH"
+            video.audioTracks.isNotEmpty() -> {
+                if (isHlsStreamByProbe(video, client)) "HLS_MUX" else "DASH"
+            }
             // ANZ <--
             isHlsStreamByProbe(video, client) -> "HLS"
             video.videoUrl.contains(".mpd") ||
@@ -627,6 +629,7 @@ class Downloader(
             else -> "Normal"
         }
     }
+
 
 
     private suspend fun downloadEpisode(download: Download) {
