@@ -707,21 +707,28 @@ class Downloader(
 
 
 
-                                val baseSourceClient = (download.source as? HttpSource)?.client
+                val baseSourceClient = (download.source as? HttpSource)?.client
+                val isLocalProxy = effectiveVideo.videoUrl.contains("localhost", ignoreCase = true) ||
+                    effectiveVideo.videoUrl.contains("127.0.0.1") ||
+                    effectiveVideo.audioTracks.any { it.url.contains("localhost", ignoreCase = true) || it.url.contains("127.0.0.1") }
                 val hlsDispatcher = okhttp3.Dispatcher().apply {
                     maxRequests = 96
                     maxRequestsPerHost = 48
                 }
                 val hlsPool = okhttp3.ConnectionPool(48, 5, java.util.concurrent.TimeUnit.MINUTES)
-                val fastSourceClient = networkHelper.downloadClient.newBuilder()
+                val fastSourceClient = (if (isLocalProxy && baseSourceClient != null) baseSourceClient else networkHelper.downloadClient)
+                    .newBuilder()
                     .apply {
-                        if (baseSourceClient != null) {
+                        if (isLocalProxy) {
+                            dns(okhttp3.Dns.SYSTEM)
+                        } else if (baseSourceClient != null) {
                             cookieJar(baseSourceClient.cookieJar)
                         }
                     }
                     .dispatcher(hlsDispatcher)
                     .connectionPool(hlsPool)
                     .build()
+
 
 
                 download.engineType = detectEngineType(effectiveVideo, fastSourceClient)
