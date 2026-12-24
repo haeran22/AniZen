@@ -1157,8 +1157,14 @@ class Downloader(
             }
         }
 
-        // Copiar subtítulos externos solo si el archivo final NO fue remuxeado a MKV con subtítulos incrustados
-        val isMuxedMkv = overrideExt.equals("mkv", ignoreCase = true)
+          // Copiar subtítulos externos solo si el archivo final NO es un .mkv con subtítulos incrustados
+        val isMuxedMkv = overrideExt.equals("mkv", ignoreCase = true) ||
+            (
+                finalExt.equals("mkv", ignoreCase = true) &&
+                    preferences.remuxSidecarSubtitles().get() &&
+                    videoFile.name?.endsWith(".mkv", ignoreCase = true) == true
+                )
+
         val videoFilename = DiskUtil.buildValidFilename(download.episode.name)
         val sandboxDir = getLocalFile(videoFile)?.parentFile ?: File(context.getExternalFilesDir("downloads"), filename)
 
