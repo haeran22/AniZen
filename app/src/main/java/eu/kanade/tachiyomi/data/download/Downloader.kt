@@ -2310,7 +2310,7 @@ class Downloader(
 
         val host = Uri.parse(video.videoUrl).host ?: ""
         val dashThreads = calculateDynamicConcurrency(host).coerceIn(3, 16)
-        val ffmpegOptions = arrayOf("-tls_verify", "0") + getFFmpegOptions(video, headerString, ffmpegFilename, dashThreads)
+        val ffmpegOptions = getFFmpegOptions(video, headerString, ffmpegFilename, dashThreads)
 
         download.status = Download.State.DOWNLOADING
         download.activeThreads = dashThreads
