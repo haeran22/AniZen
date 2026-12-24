@@ -707,14 +707,22 @@ class Downloader(
 
 
 
-                val baseSourceClient = (download.source as? HttpSource)?.client
-                val fastSourceClient = if (baseSourceClient != null) {
-                    baseSourceClient.newBuilder()
-                        .dispatcher(networkHelper.downloadClient.dispatcher)
-                        .build()
-                } else {
-                    networkHelper.downloadClient
+                                val baseSourceClient = (download.source as? HttpSource)?.client
+                val hlsDispatcher = okhttp3.Dispatcher().apply {
+                    maxRequests = 96
+                    maxRequestsPerHost = 48
                 }
+                val hlsPool = okhttp3.ConnectionPool(48, 5, java.util.concurrent.TimeUnit.MINUTES)
+                val fastSourceClient = networkHelper.downloadClient.newBuilder()
+                    .apply {
+                        if (baseSourceClient != null) {
+                            cookieJar(baseSourceClient.cookieJar)
+                        }
+                    }
+                    .dispatcher(hlsDispatcher)
+                    .connectionPool(hlsPool)
+                    .build()
+
 
                 download.engineType = detectEngineType(effectiveVideo, fastSourceClient)
 
