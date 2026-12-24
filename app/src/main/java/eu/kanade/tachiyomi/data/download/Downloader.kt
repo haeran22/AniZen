@@ -1608,13 +1608,14 @@ class Downloader(
                 val localM3u8 = File(hlsDir, "local_playlist.m3u8")
                 localM3u8.writeText(rewrittenLines.joinToString("\n"), Charsets.UTF_8)
 
-                                val totalSegs = segmentUrls.size.coerceAtLeast(1)
+                                                val totalSegs = segmentUrls.size.coerceAtLeast(1)
                 if (!isVideo) {
                     audioSegsTotal.addAndGet(totalSegs)
                 }
                 val videoSegsDone = java.util.concurrent.atomic.AtomicInteger(0)
 
-                val safeThreads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 32)
+                val baseThreads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 64)
+                val safeThreads = if (isVideo) baseThreads else maxOf(baseThreads, 32)
                 download.activeThreads = safeThreads
                 val dispatcher = Dispatchers.IO.limitedParallelism(safeThreads)
 
@@ -1622,10 +1623,11 @@ class Downloader(
                     segmentUrls.map { (idx, segUrl) ->
                         async(dispatcher) {
                             if (idx < safeThreads) {
-                                delay(idx * 25L)
+                                delay(idx * 20L)
                             }
                             val segFile = File(hlsDir, "seg_%05d.ts".format(idx))
                             downloadToFile(segUrl, segFile)
+
 
                             totalDownloadedBytes.add(segFile.length())
                             if (isVideo) {
