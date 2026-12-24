@@ -1446,26 +1446,21 @@ class Downloader(
         outFile.delete()
 
         val baseClient = (download.source as? HttpSource)?.client
-        val isLocalProxy = video.videoUrl.contains("localhost", ignoreCase = true) ||
-            video.videoUrl.contains("127.0.0.1") ||
-            video.audioTracks.any { it.url.contains("localhost", ignoreCase = true) || it.url.contains("127.0.0.1") }
         val customDispatcher = okhttp3.Dispatcher().apply {
             maxRequests = 96
             maxRequestsPerHost = 48
         }
         val customPool = okhttp3.ConnectionPool(48, 5, java.util.concurrent.TimeUnit.MINUTES)
-        val httpClient = (if (isLocalProxy && baseClient != null) baseClient else networkHelper.downloadClient)
-            .newBuilder()
+        val httpClient = networkHelper.downloadClient.newBuilder()
             .apply {
-                if (isLocalProxy) {
-                    dns(okhttp3.Dns.SYSTEM)
-                } else if (baseClient != null) {
+                if (baseClient != null) {
                     cookieJar(baseClient.cookieJar)
                 }
             }
             .dispatcher(customDispatcher)
             .connectionPool(customPool)
             .build()
+
 
 
         val headers = getHeaders(video)
