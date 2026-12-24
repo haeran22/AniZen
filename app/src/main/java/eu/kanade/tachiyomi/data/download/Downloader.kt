@@ -1436,10 +1436,10 @@ class Downloader(
         val baseClient = (download.source as? HttpSource)?.client ?: networkHelper.downloadClient
         val sourceName = download.source?.name.orEmpty().lowercase()
         val customDispatcher = okhttp3.Dispatcher().apply {
-            maxRequests = 32
-            maxRequestsPerHost = 16
+            maxRequests = 96
+            maxRequestsPerHost = 48
         }
-        val customPool = okhttp3.ConnectionPool(24, 5, java.util.concurrent.TimeUnit.MINUTES)
+        val customPool = okhttp3.ConnectionPool(48, 5, java.util.concurrent.TimeUnit.MINUTES)
         val httpClient = when {
             "anizone" in sourceName -> networkHelper.downloadClient.newBuilder()
                 .dispatcher(customDispatcher)
