@@ -142,6 +142,7 @@ open /* SY <-- */ class NetworkHelper(
 
         when (preferences.dohProvider().get()) {
             PREF_DOH_CLOUDFLARE -> builder.dohCloudflare()
+            PREF_DOH_CLOUDFLARE_IPV4 -> builder.dohCloudflareIpv4()
             PREF_DOH_GOOGLE -> builder.dohGoogle()
             PREF_DOH_ADGUARD -> builder.dohAdGuard()
             PREF_DOH_QUAD9 -> builder.dohQuad9()
