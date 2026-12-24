@@ -200,15 +200,20 @@ fun OkHttpClient.Builder.dohLibreDNS() = dns(
         .build(),
 )
 fun OkHttpClient.Builder.dohCloudflareIpv4(): OkHttpClient.Builder {
+    val cleanClient = OkHttpClient.Builder()
+        .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
+
     val doh = DnsOverHttps.Builder()
-        .client(build())
-       .url(
-    okhttp3.HttpUrl.Builder()
-        .scheme("https")
-        .host("one.one.one.one")
-        .addPathSegment("dns-query")
-        .build(),
-)
+        .client(cleanClient)
+        .url(
+            okhttp3.HttpUrl.Builder()
+                .scheme("https")
+                .host("one.one.one.one")
+                .addPathSegment("dns-query")
+                .build(),
+        )
         .bootstrapDnsHosts(
             InetAddress.getByName("1.1.1.1"),
             InetAddress.getByName("1.0.0.1"),
