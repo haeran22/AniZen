@@ -1446,23 +1446,22 @@ class Downloader(
         val outFile = File(sandboxDir, "$filename.mkv")
         outFile.delete()
 
-        val baseClient = (download.source as? HttpSource)?.client ?: networkHelper.downloadClient
-        val sourceName = download.source?.name.orEmpty().lowercase()
+                val baseClient = (download.source as? HttpSource)?.client
         val customDispatcher = okhttp3.Dispatcher().apply {
             maxRequests = 96
             maxRequestsPerHost = 48
         }
         val customPool = okhttp3.ConnectionPool(48, 5, java.util.concurrent.TimeUnit.MINUTES)
-        val httpClient = when {
-            "anizone" in sourceName -> networkHelper.downloadClient.newBuilder()
-                .dispatcher(customDispatcher)
-                .connectionPool(customPool)
-                .build()
-            else -> baseClient.newBuilder()
-                .dispatcher(customDispatcher)
-                .connectionPool(customPool)
-                .build()
-        }
+        val httpClient = networkHelper.downloadClient.newBuilder()
+            .apply {
+                if (baseClient != null) {
+                    cookieJar(baseClient.cookieJar)
+                }
+            }
+            .dispatcher(customDispatcher)
+            .connectionPool(customPool)
+            .build()
+
         val headers = getHeaders(video)
 
         suspend fun downloadToFile(url: String, destFile: File) = withContext(Dispatchers.IO) {
