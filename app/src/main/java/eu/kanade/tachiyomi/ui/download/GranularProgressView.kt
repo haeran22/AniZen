@@ -38,7 +38,7 @@ class GranularProgressView @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
 
-        if (download.engineType == "HLS") {
+        if (download.engineType == "HLS" || download.engineType == "HLS_MUX") {
             val total = download.totalSegments
             if (total <= 0) return
             val segW = (w - (total - 1) * gap) / total
