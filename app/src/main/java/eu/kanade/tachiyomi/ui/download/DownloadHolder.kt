@@ -67,7 +67,7 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
         val isDash = download.engineType?.contains("DASH") == true // ANZ
         val showGranular = !isDash &&
             (
-                (download.engineType == "HLS" && download.totalSegments > 1) ||
+                ((download.engineType == "HLS" || download.engineType == "HLS_MUX") && download.totalSegments > 1) ||
                     (download.activeThreads > 1)
                 )
         binding.granularProgress.visibility = if (showGranular) View.VISIBLE else View.GONE
