@@ -1632,7 +1632,7 @@ class Downloader(
                 download.activeThreads = safeThreads
                 val dispatcher = Dispatchers.IO.limitedParallelism(safeThreads)
 
-                coroutineScope {
+                               coroutineScope {
                     segmentUrls.map { (idx, segUrl) ->
                         async(dispatcher) {
                             if (idx < safeThreads) {
@@ -1641,19 +1641,21 @@ class Downloader(
                             val segFile = File(hlsDir, "seg_%05d.ts".format(idx))
                             downloadToFile(segUrl, segFile)
 
-
                             totalDownloadedBytes.add(segFile.length())
                             if (isVideo) {
                                 val done = videoSegsDone.incrementAndGet()
+                                download.downloadedSegments = done
+                                download.segmentProgress[idx] = true
                                 notifyThrottledProgress((done * 80) / totalSegs)
                             } else {
                                 val done = audioSegsDone.incrementAndGet()
                                 val total = audioSegsTotal.get().coerceAtLeast(1)
-                                notifyThrottledProgress(80 + ((done * 15) / total))
+                                notifyThrottledProgress(80 + ((done * 12) / total))
                             }
                         }
                     }.awaitAll()
                 }
+
 
                 return localM3u8.absolutePath
             } else {
