@@ -247,6 +247,7 @@ class AnimeScreenModel(
 
     private fun State.Success.copySuccess(
         anime: Anime = this.anime,
+        source: Source = this.source,
         episodes: List<EpisodeList.Item> = this.episodes,
         trackItems: List<TrackItem> = this.trackItems,
         relations: ImmutableList<eu.kanade.tachiyomi.data.track.anilist.dto.ALRelationEdge> = this.relations,
@@ -504,6 +505,7 @@ class AnimeScreenModel(
 
         return this.copy(
             anime = anime,
+            source = source,
             episodes = episodes.toImmutableList(),
             processedEpisodes = processedEpisodes,
             hasUnseenEpisodes = hasUnseenEpisodes,
@@ -733,9 +735,11 @@ class AnimeScreenModel(
                         correctedAnime
                     }
 
+                    val resolvedSource = sourceManager.getOrStub(finalAnime.source)
                     updateSuccessState {
                         it.copySuccess(
                             anime = finalAnime,
+                            source = resolvedSource,
                             episodes = episodes.toEpisodeListItems(finalAnime),
                             seasons = seasons.toImmutableList(),
                             processedSeasonItems = seasonItems.toImmutableList(),
@@ -744,6 +748,7 @@ class AnimeScreenModel(
                         )
                     }
                     // If details were just loaded, retry suggestions
+
                     if (successState?.suggestionSections.isNullOrEmpty() && anime.initialized) {
                         fetchSuggestions(anime)
                     }
@@ -753,6 +758,33 @@ class AnimeScreenModel(
             observeDownloads()
             observeTrackers()
             observeMergedAnime()
+
+            // Re-resolver fuente y re-indexar descargas si la app despertó de segundo plano con StubSource
+            screenModelScope.launchIO {
+                sourceManager.catalogueSources
+                    .map { sourceManager.getOrStub(anime.source) }
+                    .distinctUntilChanged { old, new -> old::class == new::class && old.name == new.name }
+                    .collectLatest { resolvedSource ->
+                        val currentState = successState ?: return@collectLatest
+                        if (currentState.source is StubSource && resolvedSource !is StubSource) {
+                            downloadCache.invalidateCache()
+                            val refreshedEpisodes = if (currentState.anime.source == exh.source.MERGED_SOURCE_ID) {
+                                getMergedEpisodesByAnimeId.await(animeId, applyScanlatorFilter = true).toEpisodeListItems(currentState.anime)
+                            } else if (currentState.anime.fetchType != FetchType.Seasons) {
+                                getAnimeAndEpisodesAndSeasons.awaitEpisodes(animeId).toEpisodeListItems(currentState.anime)
+                            } else {
+                                currentState.episodes
+                            }
+                            updateSuccessState {
+                                it.copySuccess(
+                                    source = resolvedSource,
+                                    episodes = refreshedEpisodes,
+                                )
+                            }
+                        }
+                    }
+            }
+
 
             screenModelScope.launchIO {
                 fetchTriggerFlow.filter { it == animeId }.collect {
