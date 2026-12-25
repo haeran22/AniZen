@@ -1624,11 +1624,16 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
                 val localM3u8 = File(hlsDir, "local_playlist.m3u8")
                 localM3u8.writeText(rewrittenLines.joinToString("\n"), Charsets.UTF_8)
 
-                                                val totalSegs = segmentUrls.size.coerceAtLeast(1)
-                if (!isVideo) {
+                val totalSegs = segmentUrls.size.coerceAtLeast(1)
+                if (isVideo) {
+                    download.totalSegments = segmentUrls.size
+                    download.downloadedSegments = 0
+                    download.segmentProgress.clear()
+                } else {
                     audioSegsTotal.addAndGet(totalSegs)
                 }
                 val videoSegsDone = java.util.concurrent.atomic.AtomicInteger(0)
+
 
                 val baseThreads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 64)
                 val safeThreads = if (isVideo) baseThreads else maxOf(baseThreads, 32)
