@@ -82,9 +82,9 @@
             android:id="@+id/engine_icon"
             android:layout_width="16dp"
             android:layout_height="16dp"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="8dp"
             app:layout_constraintStart_toStartOf="@+id/manga_full_title"
-            app:layout_constraintTop_toBottomOf="@+id/download_progress"
+            app:layout_constraintTop_toBottomOf="@+id/granular_progress"
             app:tint="?attr/colorPrimary"
             tools:ignore="ContentDescription"
             tools:srcCompat="@drawable/ic_lightning_bolt_24dp" />
