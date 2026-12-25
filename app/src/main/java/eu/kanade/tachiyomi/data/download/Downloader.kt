@@ -1793,6 +1793,30 @@ class Downloader(
             download.activeThreads = 0
             notifier.onProgressChange(download)
 
+            val dropInternalAudio = if (localAudioInputs.size >= 2) {
+                runCatching {
+                    val info = com.arthenica.ffmpegkit.FFprobeKit.getMediaInformation(localVideoInput).mediaInformation
+                    val internalAudioStreams = info?.streams?.filter { it.type.equals("audio", ignoreCase = true) }.orEmpty()
+                    if (internalAudioStreams.isEmpty()) {
+                        false
+                    } else {
+                        val externalLabels = localAudioInputs.map { it.first.lowercase().trim() }
+                        internalAudioStreams.all { stream ->
+                            val rawProps = stream.allProperties?.toString().orEmpty()
+                            val langTag = Regex(""""language"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
+                                .find(rawProps)?.groupValues?.getOrNull(1)?.lowercase()?.trim().orEmpty()
+                            val isUnlabeled = langTag.isBlank() || langTag == "und" || langTag == "unknown"
+                            val isDuplicateLang = langTag.isNotBlank() && externalLabels.any { ext ->
+                                ext.contains(langTag) || langTag.contains(ext.take(2))
+                            }
+                            isUnlabeled || isDuplicateLang
+                        }
+                    }
+                }.getOrDefault(true)
+            } else {
+                false
+            }
+
             val args = buildList {
                 add("-hide_banner")
                 add("-nostdin")
@@ -1824,8 +1848,11 @@ class Downloader(
                     add("-map")
                     add("${i + 1}:a")
                 }
-                add("-map")
-                add("0:a?")
+                if (!dropInternalAudio) {
+                    add("-map")
+                    add("0:a?")
+                }
+
 
                 val subOffset = 1 + localAudioInputs.size
                 localSubFiles.indices.forEach { i ->
