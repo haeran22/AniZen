@@ -1512,7 +1512,8 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
         val lastProgressNotify = java.util.concurrent.atomic.AtomicLong(0L)
 
         fun notifyThrottledProgress(newProgress: Int) {
-            val clamped = newProgress.coerceIn(download.progress, 96)
+            val minBound = download.progress.coerceIn(0, 96)
+            val clamped = newProgress.coerceIn(minBound, 96)
             download.progress = clamped
             download.update(totalDownloadedBytes.sum(), -1L, false)
             val now = System.currentTimeMillis()
@@ -1521,6 +1522,7 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
                 notifier.onProgressChange(download)
             }
         }
+
 
         suspend fun downloadStreamToLocal(
             streamUrl: String,
@@ -1745,8 +1747,13 @@ val dispatcher = downloadDispatcher.limitedParallelism(safeThreads)
 
         try {
             val localVideoInput = downloadStreamToLocal(video.videoUrl, "video", isVideo = true)
+            for (i in 0 until download.totalSegments) {
+                download.segmentProgress[i] = true
+            }
+            download.downloadedSegments = download.totalSegments
             download.progress = 80
             notifier.onProgressChange(download)
+
 
             val audiosToFetch = if (video.audioTracks.any { it.url.isNotBlank() }) {
                 video.audioTracks.filter { it.url.isNotBlank() }.map { it.lang to it.url }
@@ -1942,7 +1949,12 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
                             logcat(LogPriority.WARN) { "FFmpeg fallback: ${log.message}" }
                         }
                     },
-                    null,
+                    { statistics ->
+                        if (statistics.time > 0 && download.progress in 97..98) {
+                            download.progress = 99
+                            notifier.onProgressChange(download)
+                        }
+                    },
                 )
                 continuation.invokeOnCancellation {
                     session.cancel()
