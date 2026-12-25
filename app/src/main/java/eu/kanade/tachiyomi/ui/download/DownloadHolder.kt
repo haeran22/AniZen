@@ -93,10 +93,10 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
         val sizeInfo = download.downloadedSize
         val engine = download.engineType ?: "Normal"
         val isDash = engine.contains("DASH")
-        val isHls = engine == "HLS"
+        val isHls = engine == "HLS" || engine == "HLS_MUX"
 
         // 1DM+ Core Status Logic
-        val statusText = buildString {
+           val statusText = buildString {
             when (download.status) {
                 Download.State.ERROR -> {
                     append("Error • Toca el menú para reintentar\n")
@@ -122,9 +122,7 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
                     // ANZ <--
                     append("\n")
                 }
-                                Download.State.ERROR -> {
-                    append("Error • Toca el menú para reintentar\n")
-                }
+
 
                 else -> {
                     // Line 1: Progress & Size
