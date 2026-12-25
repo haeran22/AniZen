@@ -29,6 +29,7 @@ import eu.kanade.tachiyomi.util.storage.toFFmpegString
 import eu.kanade.tachiyomi.util.subtitles.StremioSubtitleResolver
 import eu.kanade.tachiyomi.util.system.activeNetworkState
 import eu.kanade.tachiyomi.util.system.copyToClipboard
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,7 +94,9 @@ class Downloader(
     private val memorySemaphore = Semaphore(12)
     private val ffmpegMutex = kotlinx.coroutines.sync.Mutex()
     private val notifier by lazy { DownloadNotifier(context) }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val downloadDispatcher = java.util.concurrent.Executors.newCachedThreadPool().asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + downloadDispatcher)
+
     private var downloaderJob: Job? = null
     private val activeDownloads = java.util.concurrent.ConcurrentHashMap<Long, Job>()
 
@@ -1465,7 +1468,7 @@ class Downloader(
 
         val headers = getHeaders(video)
 
-        suspend fun downloadToFile(url: String, destFile: File) = withContext(Dispatchers.IO) {
+suspend fun downloadToFile(url: String, destFile: File) = withContext(downloadDispatcher) {
             retry(times = 3) {
                 val req = okhttp3.Request.Builder()
                     .url(url)
@@ -1482,7 +1485,7 @@ class Downloader(
             }
         }
 
-        suspend fun fetchText(url: String): String = withContext(Dispatchers.IO) {
+suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
             retry(times = 3) {
                 val req = okhttp3.Request.Builder()
                     .url(url)
@@ -1630,7 +1633,7 @@ class Downloader(
                 val baseThreads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 64)
                 val safeThreads = if (isVideo) baseThreads else maxOf(baseThreads, 32)
                 download.activeThreads = safeThreads
-                val dispatcher = Dispatchers.IO.limitedParallelism(safeThreads)
+val dispatcher = downloadDispatcher.limitedParallelism(safeThreads)
 
                                coroutineScope {
                     segmentUrls.map { (idx, segUrl) ->
@@ -1746,8 +1749,9 @@ class Downloader(
                 discoveredMasterAudios
             }
             val localAudioInputs = coroutineScope {
-                audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
-                    async(Dispatchers.IO) {
+audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
+    async(downloadDispatcher) {
+
                         try {
                             val path = downloadStreamToLocal(audioUrl, "audio_$idx", isVideo = false)
                             lang to path
@@ -2017,12 +2021,12 @@ class Downloader(
         val threadCount = calculateDynamicConcurrency(host, download.source.id)
         download.activeThreads = threadCount
 
-
-                coroutineScope {
+        coroutineScope {
             repeat(threadCount) {
-                launch(kotlinx.coroutines.Dispatchers.IO) {
+                launch(downloadDispatcher) {
                     val workerCipher = if (secretKey != null) javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding") else null
                     while (isActive) {
+
                         if (download.status == Download.State.PAUSED) break
                         val segIdx = segmentIndex.getAndIncrement()
                         if (segIdx >= segments.size) break
@@ -2105,7 +2109,7 @@ class Downloader(
             }
         }
 
-        return@nativeHlsDownload kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    return@nativeHlsDownload kotlinx.coroutines.withContext(downloadDispatcher) {
             download.status = if (secretKey != null) Download.State.DECRYPTING else Download.State.MERGING
             download.progress = 0
             notifyProgress(download)
