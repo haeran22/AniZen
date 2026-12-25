@@ -1799,27 +1799,49 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
 
             val dropInternalAudio = if (localAudioInputs.size >= 2) {
                 runCatching {
-                    val info = com.arthenica.ffmpegkit.FFprobeKit.getMediaInformation(localVideoInput).mediaInformation
-                    val internalAudioStreams = info?.streams?.filter { it.type.equals("audio", ignoreCase = true) }.orEmpty()
-                    if (internalAudioStreams.isEmpty()) {
-                        false
+                    val probeCmd = arrayOf(
+                        "-allowed_extensions",
+                        "ALL",
+                        "-protocol_whitelist",
+                        "file,crypto,data,pipe,subfile",
+                        "-v",
+                        "quiet",
+                        "-print_format",
+                        "json",
+                        "-show_streams",
+                        localVideoInput,
+                    )
+                    val probeSession = com.arthenica.ffmpegkit.FFprobeKit.executeWithArguments(probeCmd)
+                    val jsonOutput = probeSession.getAllLogsAsString().orEmpty()
+                    val streamsArray = org.json.JSONObject(jsonOutput).optJSONArray("streams")
+                    if (streamsArray == null || streamsArray.length() == 0) {
+                        true
                     } else {
                         val externalLabels = localAudioInputs.map { it.first.lowercase().trim() }
-                        internalAudioStreams.all { stream ->
-                            val rawProps = stream.allProperties?.toString().orEmpty()
-                            val langTag = Regex(""""language"\s*:\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
-                                .find(rawProps)?.groupValues?.getOrNull(1)?.lowercase()?.trim().orEmpty()
+                        var audioStreamsCount = 0
+                        var allRedundant = true
+                        for (i in 0 until streamsArray.length()) {
+                            val streamObj = streamsArray.optJSONObject(i) ?: continue
+                            if (!streamObj.optString("codec_type").equals("audio", ignoreCase = true)) continue
+                            audioStreamsCount++
+                            val tagsObj = streamObj.optJSONObject("tags")
+                            val langTag = tagsObj?.optString("language").orEmpty().lowercase().trim()
                             val isUnlabeled = langTag.isBlank() || langTag == "und" || langTag == "unknown"
                             val isDuplicateLang = langTag.isNotBlank() && externalLabels.any { ext ->
                                 ext.contains(langTag) || langTag.contains(ext.take(2))
                             }
-                            isUnlabeled || isDuplicateLang
+                            if (!isUnlabeled && !isDuplicateLang) {
+                                allRedundant = false
+                                break
+                            }
                         }
+                        audioStreamsCount > 0 && allRedundant
                     }
                 }.getOrDefault(true)
             } else {
                 false
             }
+
 
             val args = buildList {
                 add("-hide_banner")
