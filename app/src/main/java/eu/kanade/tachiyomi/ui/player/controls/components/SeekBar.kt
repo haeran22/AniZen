@@ -79,6 +79,7 @@ fun SeekbarWithTimers(
     durationTimerOnCLick: () -> Unit,
     onDurationTextLayout: (TextLayoutResult) -> Unit = {},
     chapters: List<Segment>,
+    playbackSpeed: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     val clickEvent = LocalPlayerButtonsClickEvent.current
@@ -122,8 +123,9 @@ fun SeekbarWithTimers(
                 readAheadColor = MaterialTheme.colorScheme.inversePrimary,
             ),
         )
+        val effectiveSpeed = if (playbackSpeed > 0f) playbackSpeed else 1f
         VideoTimer(
-            value = if (timersInverted.second) position - duration else duration,
+            value = if (timersInverted.second) (position - duration) / effectiveSpeed else duration,
             isInverted = timersInverted.second,
             onClick = {
                 clickEvent()
@@ -132,6 +134,7 @@ fun SeekbarWithTimers(
             onTextLayout = onDurationTextLayout,
             modifier = Modifier.width(videoTimerWidth),
         )
+
     }
 }
 
