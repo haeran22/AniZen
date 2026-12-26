@@ -1509,13 +1509,15 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
         val totalDownloadedBytes = java.util.concurrent.atomic.LongAdder()
         val audioSegsTotal = java.util.concurrent.atomic.AtomicInteger(0)
         val audioSegsDone = java.util.concurrent.atomic.AtomicInteger(0)
+        val totalCombinedSegments = java.util.concurrent.atomic.AtomicInteger(0)
+
         val lastProgressNotify = java.util.concurrent.atomic.AtomicLong(0L)
 
         fun notifyThrottledProgress(newProgress: Int) {
             val minBound = download.progress.coerceIn(0, 96)
             val clamped = newProgress.coerceIn(minBound, 96)
-            download.progress = clamped
             download.update(totalDownloadedBytes.sum(), -1L, false)
+            download.progress = clamped
             val now = System.currentTimeMillis()
             val prev = lastProgressNotify.get()
             if (now - prev > 500L && lastProgressNotify.compareAndSet(prev, now)) {
@@ -1627,22 +1629,28 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
                 localM3u8.writeText(rewrittenLines.joinToString("\n"), Charsets.UTF_8)
 
                 val totalSegs = segmentUrls.size.coerceAtLeast(1)
-                if (isVideo) {
-                    download.totalSegments = segmentUrls.size
-                    download.downloadedSegments = 0
+                val segmentOffset = if (isVideo) {
                     download.segmentProgress.clear()
+                    download.downloadedSegments = 0
+                    totalCombinedSegments.set(segmentUrls.size)
+                    download.totalSegments = segmentUrls.size
+                    0
                 } else {
                     audioSegsTotal.addAndGet(totalSegs)
+                    val offset = totalCombinedSegments.getAndAdd(segmentUrls.size)
+                    download.totalSegments = totalCombinedSegments.get()
+                    offset
                 }
                 val videoSegsDone = java.util.concurrent.atomic.AtomicInteger(0)
 
-
                 val baseThreads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 64)
                 val safeThreads = if (isVideo) baseThreads else maxOf(baseThreads, 32)
-                download.activeThreads = safeThreads
-val dispatcher = downloadDispatcher.limitedParallelism(safeThreads)
+                if (isVideo) {
+                    download.activeThreads = safeThreads
+                }
+                val dispatcher = downloadDispatcher.limitedParallelism(safeThreads)
 
-                               coroutineScope {
+                coroutineScope {
                     segmentUrls.map { (idx, segUrl) ->
                         async(dispatcher) {
                             if (idx < safeThreads) {
@@ -1652,19 +1660,21 @@ val dispatcher = downloadDispatcher.limitedParallelism(safeThreads)
                             downloadToFile(segUrl, segFile)
 
                             totalDownloadedBytes.add(segFile.length())
+                            download.segmentProgress[segmentOffset + idx] = true
+                            download.downloadedSegments = download.segmentProgress.size
+
                             if (isVideo) {
                                 val done = videoSegsDone.incrementAndGet()
-                                download.downloadedSegments = done
-                                download.segmentProgress[idx] = true
                                 notifyThrottledProgress((done * 80) / totalSegs)
                             } else {
                                 val done = audioSegsDone.incrementAndGet()
                                 val total = audioSegsTotal.get().coerceAtLeast(1)
-                                notifyThrottledProgress(80 + ((done * 12) / total))
+                                notifyThrottledProgress(80 + ((done * 16) / total))
                             }
                         }
                     }.awaitAll()
                 }
+
 
 
                 return localM3u8.absolutePath
@@ -1747,13 +1757,8 @@ val dispatcher = downloadDispatcher.limitedParallelism(safeThreads)
 
         try {
             val localVideoInput = downloadStreamToLocal(video.videoUrl, "video", isVideo = true)
-            for (i in 0 until download.totalSegments) {
-                download.segmentProgress[i] = true
-            }
-            download.downloadedSegments = download.totalSegments
             download.progress = 80
             notifier.onProgressChange(download)
-
 
             val audiosToFetch = if (video.audioTracks.any { it.url.isNotBlank() }) {
                 video.audioTracks.filter { it.url.isNotBlank() }.map { it.lang to it.url }
