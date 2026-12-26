@@ -503,6 +503,13 @@ fun PlayerControls(
                     },
                 ) {
                     val invertDuration by playerPreferences.invertDuration().collectAsState()
+                    val adjustRemainingBySpeed by playerPreferences.showSpeedAdjustedRemainingTime().collectAsState()
+                    val currentPlaybackSpeed by viewModel.playbackSpeed.collectAsState()
+                    val timerSpeed = if (adjustRemainingBySpeed) {
+                        (currentPlaybackSpeed ?: playerPreferences.playerSpeed().get()).coerceAtLeast(0.05f)
+                    } else {
+                        1f
+                    }
                     val readAhead by viewModel.demuxerCacheTime.collectAsState()
                     val preciseSeeking by gesturePreferences.playerSmoothSeek().collectAsState()
                     val position by viewModel.pos.collectAsState()
@@ -517,6 +524,8 @@ fun PlayerControls(
                         position = displayPosition,
                         duration = totalDuration,
                         readAheadValue = readAhead ?: 0f,
+                        playbackSpeed = timerSpeed,
+
                         onValueChange = { newPos ->
                             if (scrubbingPosition == null) {
                                 wasPlayerAlreadyPause = viewModel.paused.value == true
