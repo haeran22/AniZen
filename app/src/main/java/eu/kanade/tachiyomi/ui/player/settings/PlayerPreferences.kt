@@ -62,6 +62,8 @@ class PlayerPreferences(
     fun showDoubleTapOvals() = preferenceStore.getBoolean("pref_show_double_tap_ovals", true)
     fun showSeekIcon() = preferenceStore.getBoolean("pref_show_seek_icon", true)
     fun showSeekTimeWhileSeeking() = preferenceStore.getBoolean("pref_show_seek_time_while_seeking", true)
+    fun showSpeedAdjustedRemainingTime() = preferenceStore.getBoolean("pref_show_speed_adjusted_remaining_time", false)
+
 
     // Skip intro button
 
