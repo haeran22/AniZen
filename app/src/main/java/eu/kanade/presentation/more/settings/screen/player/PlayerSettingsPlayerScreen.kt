@@ -167,6 +167,7 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
         val rememberPlayerBrightness = playerPreferences.rememberPlayerBrightness()
         val rememberPlayerVolume = playerPreferences.rememberPlayerVolume()
         val rememberAspectRatio = playerPreferences.rememberAspectRatio()
+        val showSpeedAdjustedRemainingTime = playerPreferences.showSpeedAdjustedRemainingTime()
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_controls),
@@ -185,6 +186,11 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                     subtitle = stringResource(MR.strings.pref_controls_show_chapter_indicator_info),
                 ),
                 Preference.PreferenceItem.SwitchPreference(
+                    pref = showSpeedAdjustedRemainingTime,
+                    title = "Tiempo restante ajustado a la velocidad",
+                    subtitle = "Calcula el tiempo restante real según la velocidad de reproducción",
+                ),
+                Preference.PreferenceItem.SwitchPreference(
                     pref = rememberPlayerBrightness,
                     title = stringResource(MR.strings.pref_remember_brightness),
                 ),
@@ -199,6 +205,7 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
             ),
         )
     }
+
 
     @Composable
     private fun getHosterGroup(playerPreferences: PlayerPreferences): Preference.PreferenceGroup {
