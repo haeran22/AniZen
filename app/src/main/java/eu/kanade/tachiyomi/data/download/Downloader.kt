@@ -1971,7 +1971,6 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
             throw e
         }
     }
-
     private val cleanDownloadClients = java.util.concurrent.ConcurrentHashMap<Int, okhttp3.OkHttpClient>()
 
     private fun rememberCleanDownloadClient(base: okhttp3.OkHttpClient): okhttp3.OkHttpClient {
@@ -1980,8 +1979,10 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
                 maxRequests = 256
                 maxRequestsPerHost = 64
             }
+            val fastPool = okhttp3.ConnectionPool(64, 5, java.util.concurrent.TimeUnit.MINUTES)
             base.newBuilder()
                 .dispatcher(fastDispatcher)
+                .connectionPool(fastPool)
                 .apply {
                     interceptors().removeAll { interceptor ->
                         val name = interceptor.javaClass.name.lowercase()
@@ -1992,9 +1993,33 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
                         name.contains("ratelimit") || name.contains("throttle")
                     }
                 }
+                .addInterceptor { chain ->
+                    val orig = chain.request()
+                    val builder = orig.newBuilder()
+                    val ua = orig.header("User-Agent").orEmpty()
+                    if (ua.isBlank() || ua.contains("okhttp", ignoreCase = true) || ua.contains("Dalvik", ignoreCase = true)) {
+                        builder.header(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+                        )
+                    }
+                    if (orig.header("Accept") == null) {
+                        builder.header("Accept", "*/*")
+                    }
+                    if (orig.header("Accept-Language") == null) {
+                        builder.header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+                    }
+                    if (orig.header("Sec-Fetch-Dest") == null) {
+                        builder.header("Sec-Fetch-Dest", "empty")
+                        builder.header("Sec-Fetch-Mode", "cors")
+                        builder.header("Sec-Fetch-Site", "cross-site")
+                    }
+                    chain.proceed(builder.build())
+                }
                 .build()
         }
     }
+
 
     private suspend fun nativeHlsDownload(
         download: Download,
