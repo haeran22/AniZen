@@ -1281,7 +1281,7 @@ class Downloader(
         }
 
         val isTorrentStream = TorrentServerUtils.isTorrentServerUrl(video.videoUrl)
-        val client = if (isTorrentStream) networkHelper.torrentClient else networkHelper.downloadClient
+        val client = if (isTorrentStream) networkHelper.torrentClient else rememberCleanDownloadClient(networkHelper.downloadClient)
         val host = Uri.parse(video.videoUrl).host ?: ""
         val threadCount = if (isTorrentStream) 1 else calculateDynamicConcurrency(host, download.source.id)
         val headers = getHeaders(video)
@@ -1972,6 +1972,29 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
         }
     }
 
+    private val cleanDownloadClients = java.util.concurrent.ConcurrentHashMap<Int, okhttp3.OkHttpClient>()
+
+    private fun rememberCleanDownloadClient(base: okhttp3.OkHttpClient): okhttp3.OkHttpClient {
+        return cleanDownloadClients.computeIfAbsent(System.identityHashCode(base)) {
+            val fastDispatcher = okhttp3.Dispatcher().apply {
+                maxRequests = 256
+                maxRequestsPerHost = 64
+            }
+            base.newBuilder()
+                .dispatcher(fastDispatcher)
+                .apply {
+                    interceptors().removeAll { interceptor ->
+                        val name = interceptor.javaClass.name.lowercase()
+                        name.contains("ratelimit") || name.contains("throttle")
+                    }
+                    networkInterceptors().removeAll { interceptor ->
+                        val name = interceptor.javaClass.name.lowercase()
+                        name.contains("ratelimit") || name.contains("throttle")
+                    }
+                }
+                .build()
+        }
+    }
 
     private suspend fun nativeHlsDownload(
         download: Download,
@@ -1980,7 +2003,8 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
         customClient: okhttp3.OkHttpClient? = null,
     ): UniFile {
         val video = download.video!!
-        val client = customClient ?: networkHelper.downloadClient
+        val baseClient = customClient ?: networkHelper.downloadClient
+        val client = rememberCleanDownloadClient(baseClient)
         val headers = getHeaders(video)
         val fallbackHeaders = headers.newBuilder()
             .removeAll("Referer")
