@@ -1976,10 +1976,10 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
     private fun rememberCleanDownloadClient(base: okhttp3.OkHttpClient): okhttp3.OkHttpClient {
         return cleanDownloadClients.computeIfAbsent(System.identityHashCode(base)) {
             val fastDispatcher = okhttp3.Dispatcher().apply {
-                maxRequests = 256
-                maxRequestsPerHost = 64
+                maxRequests = 128
+                maxRequestsPerHost = 16
             }
-            val fastPool = okhttp3.ConnectionPool(64, 5, java.util.concurrent.TimeUnit.MINUTES)
+            val fastPool = okhttp3.ConnectionPool(16, 5, java.util.concurrent.TimeUnit.MINUTES)
             base.newBuilder()
                 .dispatcher(fastDispatcher)
                 .connectionPool(fastPool)
@@ -1992,29 +1992,6 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
                         val name = interceptor.javaClass.name.lowercase()
                         name.contains("ratelimit") || name.contains("throttle")
                     }
-                }
-                .addInterceptor { chain ->
-                    val orig = chain.request()
-                    val builder = orig.newBuilder()
-                    val ua = orig.header("User-Agent").orEmpty()
-                    if (ua.isBlank() || ua.contains("okhttp", ignoreCase = true) || ua.contains("Dalvik", ignoreCase = true)) {
-                        builder.header(
-                            "User-Agent",
-                            "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-                        )
-                    }
-                    if (orig.header("Accept") == null) {
-                        builder.header("Accept", "*/*")
-                    }
-                    if (orig.header("Accept-Language") == null) {
-                        builder.header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
-                    }
-                    if (orig.header("Sec-Fetch-Dest") == null) {
-                        builder.header("Sec-Fetch-Dest", "empty")
-                        builder.header("Sec-Fetch-Mode", "cors")
-                        builder.header("Sec-Fetch-Site", "cross-site")
-                    }
-                    chain.proceed(builder.build())
                 }
                 .build()
         }
