@@ -68,8 +68,27 @@ class SourcesFilterScreenModel(
     }
 
     fun toggleLanguage(language: String) {
+        if (language == "lcl") {
+            val currentState = state.value as? State.Success
+            val localSources = currentState?.items?.entries
+                ?.firstOrNull { it.key.language == "lcl" }
+                ?.value
+                ?.map { it.source }
+                .orEmpty()
+            val anyEnabled = localSources.any { "${it.id}" !in preferences.disabledSources().get() }
+            localSources.forEach { src ->
+                val isCurrentlyDisabled = "${src.id}" in preferences.disabledSources().get()
+                if (anyEnabled && !isCurrentlyDisabled) {
+                    toggleSource.await(src)
+                } else if (!anyEnabled && isCurrentlyDisabled) {
+                    toggleSource.await(src)
+                }
+            }
+            return
+        }
         toggleLanguage.await(language)
     }
+
 
     sealed interface State {
 
