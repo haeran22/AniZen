@@ -25,9 +25,9 @@ class GetLanguagesWithSources(
             )
 
             sortedSources
-                .groupBy { it.lang }
+                .groupBy { if (it.id in tachiyomi.source.localanime.LocalAnimeSource.ALL_IDS) "lcl" else it.lang }
                 .toSortedMap(
-                    compareBy<String> { it !in enabledLanguage }.then(LocaleHelper.comparator),
+                    compareBy<String> { it != "lcl" && it !in enabledLanguage }.then(LocaleHelper.comparator),
                 )
         }
     }
