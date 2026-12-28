@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.network.model.NodeStatus
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import tachiyomi.domain.source.model.Source
+import tachiyomi.source.localanime.LocalAnimeSource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -20,7 +21,13 @@ class SourceUiModelMapper(
         status: NodeStatus? = null,
     ): SourceUiModel.Item {
         val extensionName = extensionManager.getExtensionNameForSource(source.id)
-        val sourceLangString = LocaleHelper.getSourceDisplayName(source.lang, context)
+        val isLocalSource = source.id in LocalAnimeSource.ALL_IDS
+        val sourceLangString = if (isLocalSource) {
+            "LCL"
+        } else {
+            LocaleHelper.getSourceDisplayName(source.lang, context)
+        }
+
         val nameLower = source.name.lowercase()
         val isBdix = false
 
