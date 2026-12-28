@@ -338,24 +338,23 @@ fun SourceOptionsDialog(
                         .fillMaxWidth()
                         .padding(vertical = 16.dp),
                 )
-                if (!source.isLocal()) {
-                    if (onClickAddToFeed != null) {
-                        Text(
-                            text = "Add to Feed",
-                            modifier = Modifier
-                                .clickable(onClick = onClickAddToFeed)
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                        )
-                    }
+                if (!source.isLocal() && onClickAddToFeed != null) {
                     Text(
-                        text = stringResource(MR.strings.action_disable),
+                        text = "Add to Feed",
                         modifier = Modifier
-                            .clickable(onClick = onClickDisable)
+                            .clickable(onClick = onClickAddToFeed)
                             .fillMaxWidth()
                             .padding(vertical = 16.dp),
                     )
                 }
+                Text(
+                    text = stringResource(MR.strings.action_disable),
+                    modifier = Modifier
+                        .clickable(onClick = onClickDisable)
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                )
+
             }
         },
         onDismissRequest = onDismiss,
