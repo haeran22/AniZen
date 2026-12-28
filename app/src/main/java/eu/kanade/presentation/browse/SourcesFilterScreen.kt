@@ -61,11 +61,16 @@ private fun SourcesFilterContent(
         contentPadding = contentPadding,
     ) {
         state.items.forEach { (header, items) ->
-            val enabled = header.language in state.enabledLanguages
+            val enabled = if (header.language == "lcl") {
+                items.any { "${it.source.id}" !in state.disabledSources } || "lcl" in state.enabledLanguages
+            } else {
+                header.language in state.enabledLanguages
+            }
             item(
                 key = header.language,
                 contentType = "source-filter-header",
             ) {
+
                 SourcesFilterHeader(
                     modifier = Modifier,
                     header = header,
