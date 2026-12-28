@@ -129,6 +129,7 @@ class SourcesScreenModel(
             when {
                 it.isUsedLast -> LAST_USED_KEY
                 Pin.Actual in it.pin -> PINNED_KEY
+                it.id in tachiyomi.source.localanime.LocalAnimeSource.ALL_IDS -> "lcl"
                 else -> it.lang
             }
         }
