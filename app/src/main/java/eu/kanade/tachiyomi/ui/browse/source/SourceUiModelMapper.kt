@@ -70,7 +70,7 @@ class SourceUiModelMapper(
     fun mapHeader(lang: String): SourceUiModel.Header {
         return SourceUiModel.Header(
             language = lang,
-            displayName = LocaleHelper.getSourceDisplayName(lang, context),
+            displayName = if (lang == "lcl") "Local" else LocaleHelper.getSourceDisplayName(lang, context),
         )
     }
 }
