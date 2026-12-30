@@ -2555,6 +2555,28 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
         }.getOrNull()
     }
 
+    private fun ensureFfmpegCaBundle(): String? {
+        val caFile = File(context.cacheDir, "ffmpeg_cacert.pem")
+        if (caFile.exists() && caFile.length() > 1024L) return caFile.absolutePath
+        return runCatching {
+            val tmf = javax.net.ssl.TrustManagerFactory.getInstance(
+                javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm(),
+            )
+            tmf.init(null as java.security.KeyStore?)
+            val x509Tm = tmf.trustManagers.filterIsInstance<javax.net.ssl.X509TrustManager>().first()
+            caFile.bufferedWriter(Charsets.UTF_8).use { writer ->
+                x509Tm.acceptedIssuers.forEach { cert ->
+                    val b64 = android.util.Base64.encodeToString(cert.encoded, android.util.Base64.DEFAULT)
+                    writer.write("-----BEGIN CERTIFICATE-----\n")
+                    writer.write(b64)
+                    if (!b64.endsWith("\n")) writer.write("\n")
+                    writer.write("-----END CERTIFICATE-----\n")
+                }
+            }
+            caFile.absolutePath.takeIf { caFile.length() > 1024L }
+        }.getOrNull()
+    }
+
     private fun getFFmpegOptions(
         video: Video,
         headerString: String,
@@ -2562,11 +2584,16 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
         ffmpegFilename: String,
         threadCount: Int = 4,
     ): Array<String> {
+        val caBundlePath = ensureFfmpegCaBundle()
         fun MutableList<String>.addNetworkOptions() {
             add("-allowed_extensions")
             add("ALL")
             add("-tls_verify")
             add("0")
+            if (caBundlePath != null) {
+                add("-ca_file")
+                add(caBundlePath)
+            }
             if (userAgent.isNotBlank()) {
                 add("-user_agent")
                 add(userAgent)
@@ -2594,7 +2621,6 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
             add("-recv_buffer_size")
             add("1048576")
         }
-
         return buildList {
             add("-y")
 
