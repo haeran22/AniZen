@@ -2555,28 +2555,6 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
         }.getOrNull()
     }
 
-    private fun ensureFfmpegCaBundle(): String? {
-        val caFile = File(context.cacheDir, "ffmpeg_cacert.pem")
-        if (caFile.exists() && caFile.length() > 1024L) return caFile.absolutePath
-        return runCatching {
-            val tmf = javax.net.ssl.TrustManagerFactory.getInstance(
-                javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm(),
-            )
-            tmf.init(null as java.security.KeyStore?)
-            val x509Tm = tmf.trustManagers.filterIsInstance<javax.net.ssl.X509TrustManager>().first()
-            caFile.bufferedWriter(Charsets.UTF_8).use { writer ->
-                x509Tm.acceptedIssuers.forEach { cert ->
-                    val b64 = android.util.Base64.encodeToString(cert.encoded, android.util.Base64.DEFAULT)
-                    writer.write("-----BEGIN CERTIFICATE-----\n")
-                    writer.write(b64)
-                    if (!b64.endsWith("\n")) writer.write("\n")
-                    writer.write("-----END CERTIFICATE-----\n")
-                }
-            }
-            caFile.absolutePath.takeIf { caFile.length() > 1024L }
-        }.getOrNull()
-    }
-
     private fun getFFmpegOptions(
         video: Video,
         headerString: String,
