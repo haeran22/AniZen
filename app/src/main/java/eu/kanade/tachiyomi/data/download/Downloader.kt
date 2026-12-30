@@ -2543,6 +2543,8 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
         fun MutableList<String>.addNetworkOptions() {
             add("-allowed_extensions")
             add("ALL")
+            add("-tls_verify")
+            add("0")
             if (userAgent.isNotBlank()) {
                 add("-user_agent")
                 add(userAgent)
