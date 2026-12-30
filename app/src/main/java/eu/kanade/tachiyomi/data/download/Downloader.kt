@@ -1546,76 +1546,12 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
             prefix: String,
             isVideo: Boolean,
         ): String {
-            val isDash = isDashStream(video.copy(videoUrl = streamUrl))
-            if (isDash) {
-                val dashOut = File(sandboxDir, "${filename}_${prefix}_dash.mp4")
-                val headersMap = video.headers?.toMap().orEmpty()
-                val userAgent = headersMap.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
-                    ?: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-
-                val hostUrl = streamUrl.toHttpUrlOrNull()
-                val defaultOrigin = if (hostUrl?.host?.contains("animeonsen") == true) {
-                    "https://animeonsen.xyz"
-                } else {
-                    hostUrl?.let { "${it.scheme}://${it.host}" }.orEmpty()
-                }
-                val referer = headersMap.entries.firstOrNull { it.key.equals("Referer", true) }?.value
-                    ?: if (defaultOrigin.isNotEmpty()) "$defaultOrigin/" else ""
-                val origin = headersMap.entries.firstOrNull { it.key.equals("Origin", true) }?.value
-                    ?: defaultOrigin
-
-                val ffmpegHeaders = buildString {
-                    if (referer.isNotEmpty()) append("Referer: $referer\r\n")
-                    if (origin.isNotEmpty()) append("Origin: $origin\r\n")
-                    headersMap.forEach { (key, value) ->
-                        if (!key.equals("User-Agent", true) &&
-                            !key.equals("Referer", true) &&
-                            !key.equals("Origin", true)
-                        ) {
-                            append("$key: $value\r\n")
-                        }
-                    }
-                }
-
-                val cmd = buildList {
-                    add("-y")
-                    add("-user_agent")
-                    add(userAgent)
-                    if (ffmpegHeaders.isNotEmpty()) {
-                        add("-headers")
-                        add(ffmpegHeaders)
-                    }
-                    add("-reconnect")
-                    add("1")
-                    add("-reconnect_streamed")
-                    add("1")
-                    add("-reconnect_delay_max")
-                    add("5")
-                    add("-i")
-                    add(streamUrl)
-                    add("-map")
-                    add("0:v:0")
-                    add("-map")
-                    add("0:a:0?")
-                    add("-c")
-                    add("copy")
-                    add("-movflags")
-                    add("+faststart")
-                    add(dashOut.absolutePath)
-                }
-
-                val session = com.arthenica.ffmpegkit.FFmpegKit.executeWithArguments(cmd.toTypedArray())
-                if (!com.arthenica.ffmpegkit.ReturnCode.isSuccess(session.returnCode) || !dashOut.exists() || dashOut.length() == 0L) {
-                    throw Exception("Error descargando DASH (.mpd): ${session.failStackTrace ?: session.output}")
-                }
-                return dashOut.absolutePath
-            }
-
             val isHls = streamUrl.contains(".m3u8", ignoreCase = true) ||
                 (isVideo && download.engineType == "HLS") ||
                 isHlsStreamByProbe(video.copy(videoUrl = streamUrl), httpClient)
             if (isHls) {
-                val hlsDir = File(sandboxDir, "${filename}_${prefix}_hls").apply {
+
+            val hlsDir = File(sandboxDir, "${filename}_${prefix}_hls").apply {
                     deleteRecursively()
                     mkdirs()
                 }
