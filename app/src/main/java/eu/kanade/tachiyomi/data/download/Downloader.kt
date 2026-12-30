@@ -2601,10 +2601,17 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
     private fun getFFmpegOptions(
         video: Video,
         headerString: String,
+        userAgent: String,
         ffmpegFilename: String,
         threadCount: Int = 4,
     ): Array<String> {
         fun MutableList<String>.addNetworkOptions() {
+            add("-allowed_extensions")
+            add("ALL")
+            if (userAgent.isNotBlank()) {
+                add("-user_agent")
+                add(userAgent)
+            }
             if (headerString.isNotBlank()) {
                 add("-headers")
                 add(headerString)
