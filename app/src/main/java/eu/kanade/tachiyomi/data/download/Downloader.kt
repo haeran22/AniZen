@@ -2507,7 +2507,7 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
 
         val host = Uri.parse(video.videoUrl).host ?: ""
         val dashThreads = calculateDynamicConcurrency(host).coerceIn(3, 16)
-        val ffmpegOptions = getFFmpegOptions(video, headerString, ffmpegFilename, dashThreads)
+        val ffmpegOptions = getFFmpegOptions(video, headerString, userAgent, ffmpegFilename, dashThreads)
 
         download.status = Download.State.DOWNLOADING
         download.activeThreads = dashThreads
