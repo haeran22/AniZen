@@ -638,7 +638,7 @@ class Downloader(
             }
             // ANZ <--
             isHlsStreamByProbe(video, client) -> "HLS"
-            video.videoUrl.contains(".mpd") ||
+            isDashStream(video) ||
                 (video.videoUrl.contains("/playback/") && !video.videoUrl.contains(".mp4")) -> "DASH"
             else -> "Normal"
         }
