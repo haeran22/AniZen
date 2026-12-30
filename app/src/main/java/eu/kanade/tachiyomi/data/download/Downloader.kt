@@ -2420,14 +2420,12 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
             checkFreeSpace(sandboxDir, (download.totalSize * 1.5).toLong())
         }
 
-        val headers = video.headers ?: download.source.headers
-        val headerString = if (headers.size == 0) {
-            ""
-        } else {
-            headers.joinToString("") {
-                "${it.first}: ${it.second}\r\n"
-            }
-        }
+        val headers = getHeaders(video)
+        val userAgent = headers["User-Agent"] ?: networkHelper.defaultUserAgentProvider()
+        val headerString = headers
+            .filter { !it.first.equals("User-Agent", ignoreCase = true) }
+            .joinToString("") { "${it.first}: ${it.second}\r\n" }
+        
 
         if (download.totalDuration <= 0L) {
             if (download.episode.totalSeconds > 0) {
