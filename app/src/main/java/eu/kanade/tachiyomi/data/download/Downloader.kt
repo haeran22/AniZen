@@ -593,7 +593,7 @@ class Downloader(
     }
 
     private fun isHlsStreamByProbe(video: Video, client: okhttp3.OkHttpClient): Boolean {
-        if (isDashStream(video)) return true
+        if (isDashStream(video)) return false
         val url = video.videoUrl
         if (url.contains("m3u8", ignoreCase = true) ||
             url.contains("/hls/", ignoreCase = true) ||
