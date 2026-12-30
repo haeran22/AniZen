@@ -2307,13 +2307,12 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
 
             when {
                 packageName.startsWith("idm.internet.download.manager") -> {
-                    val headers = video.headers ?: (download.source as? HttpSource)?.headers
-                    val bundle = Bundle()
-                    headers?.let {
-                        for (i in 0 until it.size) {
-                            bundle.putString(it.name(i), it.value(i))
-                        }
-                    }
+        val headers = getHeaders(video)
+        val userAgent = headers["User-Agent"] ?: networkHelper.defaultUserAgentProvider()
+        val headerString = headers
+            .filter { !it.first.equals("User-Agent", ignoreCase = true) }
+            .joinToString("") { "${it.first}: ${it.second}\r\n" }
+
 
                     intent.apply {
                         putExtra("extra_filename", filename)
