@@ -1274,6 +1274,10 @@ class Downloader(
         if (builder.get("User-Agent") == null) {
             builder.add("User-Agent", networkHelper.defaultUserAgentProvider())
         }
+        if (video.videoUrl.contains("animeonsen", ignoreCase = true)) {
+            if (builder.get("Referer") == null) builder.add("Referer", "https://animeonsen.xyz")
+            if (builder.get("Origin") == null) builder.add("Origin", "https://animeonsen.xyz")
+        }
         builder.removeAll("Sec-Fetch-Dest")
         builder.removeAll("Sec-Fetch-Mode")
         builder.removeAll("Sec-Fetch-Site")
