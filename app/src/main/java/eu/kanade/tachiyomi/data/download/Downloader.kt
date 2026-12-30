@@ -586,7 +586,14 @@ class Downloader(
     }
     // ANZ <--
 
+    private fun isDashStream(video: Video): Boolean {
+        val url = video.videoUrl
+        return url.contains(".mpd", ignoreCase = true) ||
+            url.contains("/mp4-dash/", ignoreCase = true)
+    }
+
     private fun isHlsStreamByProbe(video: Video, client: okhttp3.OkHttpClient): Boolean {
+        if (isDashStream(video)) return true
         val url = video.videoUrl
         if (url.contains("m3u8", ignoreCase = true) ||
             url.contains("/hls/", ignoreCase = true) ||
@@ -595,8 +602,9 @@ class Downloader(
         ) {
             return true
         }
+
         val cleanPath = url.substringBefore("?").lowercase()
-        if (cleanPath.endsWith(".mp4") || cleanPath.endsWith(".mkv") || cleanPath.endsWith(".webm") || cleanPath.endsWith(".mpd")) {
+        if (cleanPath.endsWith(".mp4") || cleanPath.endsWith(".mkv") || cleanPath.endsWith(".webm")) {
             return false
         }
         return try {
@@ -607,16 +615,19 @@ class Downloader(
                 .build()
             client.newCall(req).execute().use { resp ->
                 val contentType = resp.header("Content-Type").orEmpty()
-                if (contentType.contains("mpegurl", ignoreCase = true)) {
+                if (contentType.contains("mpegurl", ignoreCase = true) ||
+                    contentType.contains("dash+xml", ignoreCase = true)
+                ) {
                     return@use true
                 }
-                val peek = resp.peekBody(128).string()
-                peek.trimStart().startsWith("#EXTM3U")
+                val peek = resp.peekBody(128).string().trimStart()
+                peek.startsWith("#EXTM3U") || peek.startsWith("<MPD") || peek.startsWith("<?xml") && peek.contains("<MPD")
             }
         } catch (_: Exception) {
             false
         }
     }
+
 
         private fun detectEngineType(video: Video, client: okhttp3.OkHttpClient = networkHelper.downloadClient): String {
         return when {
