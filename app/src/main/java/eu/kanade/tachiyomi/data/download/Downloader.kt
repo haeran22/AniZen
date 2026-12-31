@@ -2093,16 +2093,20 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
                 add("-hide_banner")
                 add("-nostdin")
                 add("-y")
-                add("-allowed_extensions")
-                add("ALL")
+                if (localVideoInput.endsWith(".m3u8", ignoreCase = true)) {
+                    add("-allowed_extensions")
+                    add("ALL")
+                }
                 add("-protocol_whitelist")
                 add("file,crypto,data,pipe,subfile")
                 add("-i")
                 add(localVideoInput)
 
                 localAudioInputs.forEach { (_, path) ->
-                    add("-allowed_extensions")
-                    add("ALL")
+                    if (path.endsWith(".m3u8", ignoreCase = true)) {
+                        add("-allowed_extensions")
+                        add("ALL")
+                    }
                     add("-protocol_whitelist")
                     add("file,crypto,data,pipe,subfile")
                     add("-i")
