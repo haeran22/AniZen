@@ -1539,6 +1539,208 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
                 notifier.onProgressChange(download)
             }
         }
+        suspend fun downloadDashToLocal(
+            mpdUrl: String,
+            prefix: String,
+            isVideo: Boolean,
+        ): String {
+            val dashDir = File(sandboxDir, "${filename}_${prefix}_dash").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+
+            val mpdXml = fetchText(mpdUrl)
+            val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = false
+            }
+            val doc = factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(mpdXml)))
+            doc.documentElement.normalize()
+
+            val mpdBaseUrl = run {
+                val baseNodes = doc.getElementsByTagName("BaseURL")
+                if (baseNodes.length > 0 && baseNodes.item(0).textContent.isNotBlank()) {
+                    resolveUrl(mpdUrl, baseNodes.item(0).textContent.trim())
+                } else {
+                    mpdUrl
+                }
+            }
+
+            val durationAttr = doc.documentElement.getAttribute("mediaPresentationDuration")
+            val totalSeconds = Regex("""PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?""")
+                .find(durationAttr)?.let { m ->
+                    val (h, min, sec) = m.destructured
+                    (h.toLongOrNull() ?: 0L) * 3600 +
+                        (min.toLongOrNull() ?: 0L) * 60 +
+                        (sec.toDoubleOrNull()?.toLong() ?: 0L)
+                } ?: download.totalDuration.takeIf { it > 0L } ?: 1440L
+
+            val adaptationSets = doc.getElementsByTagName("AdaptationSet")
+            val localTrackFiles = mutableListOf<File>()
+            val dSign = '$'
+
+            for (aIdx in 0 until adaptationSets.length) {
+                val aElem = adaptationSets.item(aIdx) as? org.w3c.dom.Element ?: continue
+                val contentType = aElem.getAttribute("contentType").lowercase()
+                val mimeType = aElem.getAttribute("mimeType").lowercase()
+                val isVideoSet = contentType == "video" || mimeType.startsWith("video/")
+                val isAudioSet = contentType == "audio" || mimeType.startsWith("audio/")
+                if (!isVideoSet && !isAudioSet) continue
+
+                val reps = aElem.getElementsByTagName("Representation")
+                var bestRep: org.w3c.dom.Element? = null
+                var bestBw = -1L
+                for (rIdx in 0 until reps.length) {
+                    val rElem = reps.item(rIdx) as? org.w3c.dom.Element ?: continue
+                    val bw = rElem.getAttribute("bandwidth").toLongOrNull() ?: 0L
+                    if (bestRep == null || bw > bestBw) {
+                        bestBw = bw
+                        bestRep = rElem
+                    }
+                }
+                if (bestRep == null) continue
+
+                val repId = bestRep.getAttribute("id")
+                val repBaseUrl = bestRep.getElementsByTagName("BaseURL").let { nodes ->
+                    if (nodes.length > 0 && nodes.item(0).textContent.isNotBlank()) {
+                        resolveUrl(mpdBaseUrl, nodes.item(0).textContent.trim())
+                    } else {
+                        mpdBaseUrl
+                    }
+                }
+
+                val segTemplate = (bestRep.getElementsByTagName("SegmentTemplate").item(0)
+                    ?: aElem.getElementsByTagName("SegmentTemplate").item(0)) as? org.w3c.dom.Element
+
+                fun expandTemplate(tmpl: String, number: Long = 0L, time: Long = 0L): String {
+                    return tmpl
+                        .replace("${dSign}RepresentationID${dSign}", repId)
+                        .replace("${dSign}Bandwidth${dSign}", bestBw.coerceAtLeast(0L).toString())
+                        .replace("${dSign}Number${dSign}", number.toString())
+                        .replace("${dSign}Time${dSign}", time.toString())
+                        .let { s ->
+                            Regex("""\${dSign}Number%0(\d+)d\${dSign}""").replace(s) { m ->
+                                val width = m.groupValues[1].toIntOrNull() ?: 1
+                                "%0${width}d".format(number)
+                            }
+                        }
+                }
+
+                val trackOutFile = File(dashDir, "track_${aIdx}_${if (isVideoSet) "v" else "a"}.mp4")
+                if (segTemplate != null) {
+                    val initAttr = segTemplate.getAttribute("initialization")
+                    val mediaAttr = segTemplate.getAttribute("media")
+                    val startNumber = segTemplate.getAttribute("startNumber").toLongOrNull() ?: 1L
+                    val timescale = segTemplate.getAttribute("timescale").toLongOrNull()?.coerceAtLeast(1L) ?: 1L
+                    val duration = segTemplate.getAttribute("duration").toLongOrNull() ?: 0L
+                    val segmentUrls = mutableListOf<String>()
+
+                    val timelineNode = segTemplate.getElementsByTagName("SegmentTimeline").item(0) as? org.w3c.dom.Element
+                    if (timelineNode != null) {
+                        val sNodes = timelineNode.getElementsByTagName("S")
+                        var currentTime = 0L
+                        var currentNumber = startNumber
+                        for (sIdx in 0 until sNodes.length) {
+                            val sElem = sNodes.item(sIdx) as? org.w3c.dom.Element ?: continue
+                            if (sElem.hasAttribute("t")) {
+                                currentTime = sElem.getAttribute("t").toLongOrNull() ?: currentTime
+                            }
+                            val d = sElem.getAttribute("d").toLongOrNull() ?: continue
+                            val r = sElem.getAttribute("r").toLongOrNull() ?: 0L
+                            val count = if (r >= 0) r + 1 else 1L
+                            for (k in 0 until count) {
+                                segmentUrls.add(resolveUrl(repBaseUrl, expandTemplate(mediaAttr, currentNumber, currentTime)))
+                                currentTime += d
+                                currentNumber++
+                            }
+                        }
+                    } else if (duration > 0L) {
+                        val segSeconds = duration.toDouble() / timescale.toDouble()
+                        val estimatedCount = kotlin.math.ceil(totalSeconds / segSeconds).toInt().coerceIn(1, 5000)
+                        for (i in 0 until estimatedCount) {
+                            val num = startNumber + i
+                            segmentUrls.add(resolveUrl(repBaseUrl, expandTemplate(mediaAttr, num, i * duration)))
+                        }
+                    }
+
+                    val initFile = File(dashDir, "init_$aIdx.m4s")
+                    if (initAttr.isNotBlank()) {
+                        downloadToFile(resolveUrl(repBaseUrl, expandTemplate(initAttr)), initFile)
+                        totalDownloadedBytes.add(initFile.length())
+                    }
+
+                    val totalSegs = segmentUrls.size.coerceAtLeast(1)
+                    val segFiles = Array<File?>(segmentUrls.size) { null }
+                    val doneCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+                    if (isVideoSet && isVideo) {
+                        download.segmentProgress.clear()
+                        download.downloadedSegments = 0
+                        download.totalSegments = segmentUrls.size
+                    }
+
+                    val safeThreads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 32)
+                    download.activeThreads = safeThreads
+                    val dispatcher = downloadDispatcher.limitedParallelism(safeThreads)
+
+                    coroutineScope {
+                        segmentUrls.mapIndexed { idx, sUrl ->
+                            async(dispatcher) {
+                                val f = File(dashDir, "seg_${aIdx}_%05d.m4s".format(idx))
+                                try {
+                                    downloadToFile(sUrl, f)
+                                    segFiles[idx] = f
+                                    totalDownloadedBytes.add(f.length())
+                                } catch (e: HttpException) {
+                                    if (e.code != 404 || idx < totalSegs - 3) throw e
+                                }
+                                val done = doneCount.incrementAndGet()
+                                if (isVideoSet && isVideo) {
+                                    download.segmentProgress[idx] = true
+                                    download.downloadedSegments = done
+                                    notifyThrottledProgress((done * 75) / totalSegs)
+                                } else {
+                                    notifyThrottledProgress(75 + ((done * 15) / totalSegs))
+                                }
+                            }
+                        }.awaitAll()
+                    }
+
+                    java.io.FileOutputStream(trackOutFile).use { out ->
+                        if (initFile.exists() && initFile.length() > 0L) {
+                            initFile.inputStream().use { it.copyTo(out) }
+                            initFile.delete()
+                        }
+                        for (sf in segFiles) {
+                            if (sf != null && sf.exists() && sf.length() > 0L) {
+                                sf.inputStream().use { it.copyTo(out) }
+                                sf.delete()
+                            }
+                        }
+                    }
+                    if (trackOutFile.exists() && trackOutFile.length() > 0L) {
+                        localTrackFiles.add(trackOutFile)
+                    }
+                } else {
+                    downloadToFile(repBaseUrl, trackOutFile)
+                    totalDownloadedBytes.add(trackOutFile.length())
+                    if (trackOutFile.exists() && trackOutFile.length() > 0L) {
+                        localTrackFiles.add(trackOutFile)
+                    }
+                }
+            }
+
+            if (localTrackFiles.isEmpty()) {
+                throw IOException("No se pudieron extraer pistas válidas del manifiesto DASH")
+            }
+
+            if (localTrackFiles.size >= 2 && isVideo) {
+                for (i in 1 until localTrackFiles.size) {
+                    discoveredMasterAudios.add("Audio $i" to localTrackFiles[i].absolutePath)
+                }
+            }
+
+            return localTrackFiles.first().absolutePath
+        }
 
 
         suspend fun downloadStreamToLocal(
