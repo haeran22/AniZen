@@ -1987,11 +1987,15 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
                 discoveredMasterAudios
             }
             val localAudioInputs = coroutineScope {
-audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
-    async(downloadDispatcher) {
-
+                audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
+                    async(downloadDispatcher) {
                         try {
-                            val path = downloadStreamToLocal(audioUrl, "audio_$idx", isVideo = false)
+                            val localFile = File(audioUrl)
+                            val path = if (localFile.exists() && localFile.length() > 0L) {
+                                localFile.absolutePath
+                            } else {
+                                downloadStreamToLocal(audioUrl, "audio_$idx", isVideo = false)
+                            }
                             lang to path
                         } catch (e: Exception) {
                             logcat(LogPriority.WARN, e) { "Error descargando pista de audio $lang: ${e.message}" }
@@ -2000,6 +2004,7 @@ audiosToFetch.mapIndexed { idx, (lang, audioUrl) ->
                     }
                 }.awaitAll().filterNotNull()
             }
+
             download.progress = 95
             notifier.onProgressChange(download)
 
