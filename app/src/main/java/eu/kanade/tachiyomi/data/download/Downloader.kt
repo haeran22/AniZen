@@ -1677,11 +1677,9 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
                     val segFiles = Array<File?>(segmentUrls.size) { null }
                     val doneCount = java.util.concurrent.atomic.AtomicInteger(0)
 
-                    if (isVideoSet && isVideo) {
-                        download.segmentProgress.clear()
-                        download.downloadedSegments = 0
-                        download.totalSegments = segmentUrls.size
-                    }
+                    val segOffset = totalCombinedSegments.getAndAdd(segmentUrls.size)
+                    download.totalSegments = totalCombinedSegments.get()
+                    _queueState.update { it }
 
                     val safeThreads = preferences.effectiveDownloadThreads(download.source.id).coerceIn(1, 32)
                     download.activeThreads = safeThreads
@@ -1699,12 +1697,18 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
                                     if (e.code != 404 || idx < totalSegs - 3) throw e
                                 }
                                 val done = doneCount.incrementAndGet()
-                                if (isVideoSet && isVideo) {
-                                    download.segmentProgress[idx] = true
-                                    download.downloadedSegments = done
-                                    notifyThrottledProgress((done * 75) / totalSegs)
-                                } else {
-                                    notifyThrottledProgress(75 + ((done * 15) / totalSegs))
+                                download.segmentProgress[segOffset + idx] = true
+                                download.downloadedSegments = download.segmentProgress.size
+
+                                val now = System.currentTimeMillis()
+                                val prev = lastProgressNotify.get()
+                                if (now - prev > 500L && lastProgressNotify.compareAndSet(prev, now)) {
+                                    val totalAll = totalCombinedSegments.get().coerceAtLeast(1)
+                                    val pct = ((download.downloadedSegments * 90) / totalAll).coerceIn(0, 90)
+                                    download.update(totalDownloadedBytes.sum(), -1L, false)
+                                    download.progress = pct
+                                    _queueState.update { it }
+                                    notifier.onProgressChange(download)
                                 }
                             }
                         }.awaitAll()
