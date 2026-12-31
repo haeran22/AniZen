@@ -1748,12 +1748,15 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
             prefix: String,
             isVideo: Boolean,
         ): String {
-            val isHls = streamUrl.contains(".m3u8", ignoreCase = true) ||
-                (isVideo && download.engineType == "HLS") ||
-                isHlsStreamByProbe(video.copy(videoUrl = streamUrl), httpClient)
-            if (isHls) {
+            val isDash = streamUrl.contains(".mpd", ignoreCase = true) ||
+                streamUrl.contains("/mp4-dash/", ignoreCase = true) ||
+                (isVideo && download.engineType == "DASH")
+            if (isDash) {
+                return downloadDashToLocal(streamUrl, prefix, isVideo)
+            }
 
-            val hlsDir = File(sandboxDir, "${filename}_${prefix}_hls").apply {
+            val isHls = streamUrl.contains(".m3u8", ignoreCase = true) ||
+
                     deleteRecursively()
                     mkdirs()
                 }
