@@ -1756,7 +1756,10 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
             }
 
             val isHls = streamUrl.contains(".m3u8", ignoreCase = true) ||
-
+                (isVideo && download.engineType == "HLS") ||
+                isHlsStreamByProbe(video.copy(videoUrl = streamUrl), httpClient)
+            if (isHls) {
+                val hlsDir = File(sandboxDir, "${filename}_${prefix}_hls").apply {
                     deleteRecursively()
                     mkdirs()
                 }
