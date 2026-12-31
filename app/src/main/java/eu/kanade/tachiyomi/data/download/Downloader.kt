@@ -1577,6 +1577,11 @@ suspend fun fetchText(url: String): String = withContext(downloadDispatcher) {
             val adaptationSets = doc.getElementsByTagName("AdaptationSet")
             val localTrackFiles = mutableListOf<File>()
             val dSign = '$'
+            if (isVideo) {
+                download.segmentProgress.clear()
+                download.downloadedSegments = 0
+                totalCombinedSegments.set(0)
+            }
 
             for (aIdx in 0 until adaptationSets.length) {
                 val aElem = adaptationSets.item(aIdx) as? org.w3c.dom.Element ?: continue
