@@ -111,11 +111,16 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
     }
 
     @Composable
+    @Composable
     private fun getPerformanceGroup(
         playerPreferences: PlayerPreferences,
         decoderPreferences: DecoderPreferences,
     ): Preference.PreferenceGroup {
         val performanceProfile = decoderPreferences.performanceProfile()
+        val tryHWDecoding by decoderPreferences.tryHWDecoding().collectAsState()
+        val hwdecZeroCopy = decoderPreferences.hwdecZeroCopy()
+        val swFastDecoding = decoderPreferences.swFastDecoding()
+        val useYUV420P = decoderPreferences.useYUV420P()
         val preloadMode = playerPreferences.preloadMode()
         val networkAwareThrottling = playerPreferences.networkAwareThrottling()
         val selfHealingLinks = playerPreferences.selfHealingLinks()
@@ -131,6 +136,22 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                     entries = eu.kanade.tachiyomi.ui.player.PlayerEfficiency.entries.associateWith {
                         stringResource(it.titleRes)
                     }.toPersistentMap(),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = hwdecZeroCopy,
+                    title = "Decodificación HW Zero-Copy",
+                    subtitle = "Evita copiar fotogramas a la RAM. Mejora el rendimiento en dispositivos antiguos (desactivar si hay fallos visuales)",
+                    enabled = tryHWDecoding,
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = swFastDecoding,
+                    title = "Decodificación rápida por SW (Baja calidad)",
+                    subtitle = "Omite filtros de suavizado en decodificación por software para ganar FPS en CPUs lentas",
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = useYUV420P,
+                    title = "Forzar formato YUV420P",
+                    subtitle = "Corrige pantallas verdes o colores rotos en algunos dispositivos, pero reduce el rendimiento",
                 ),
                 Preference.PreferenceItem.ListPreference(
                     pref = preloadMode,
