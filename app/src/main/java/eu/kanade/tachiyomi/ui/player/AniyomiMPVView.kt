@@ -95,14 +95,24 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         setVo(if (decoderPreferences.gpuNext().get()) "gpu-next" else "gpu")
         mpv?.setPropertyBoolean("pause", true)
         setSafeOptionString("profile", "fast")
-                val isSmoothMotion = decoderPreferences.smoothMotion().get()
-        val defaultHwdec = if (decoderPreferences.tryHWDecoding().get()) {
-            "mediacodec-copy"
-        } else {
-            "no"
+        val isSmoothMotion = decoderPreferences.smoothMotion().get()
+        val vfChain = buildVFChain(decoderPreferences)
+        val needsCopy = (isSmoothMotion && decoderPreferences.interpolationFPSLimit().get() > 0) ||
+            vfChain.isNotEmpty() ||
+            decoderPreferences.videoDebanding().get() == Debanding.CPU
+
+        val defaultHwdec = when {
+            !decoderPreferences.tryHWDecoding().get() -> "no"
+            needsCopy -> "mediacodec-copy"
+            else -> "mediacodec"
         }
         mpv?.setOptionString("hwdec", defaultHwdec)
 
+        // Optimización para decodificación por Software (SW) en dispositivos antiguos
+        if (defaultHwdec == "no" || decoderPreferences.performanceProfile().name != "Quality") {
+            setSafeOptionString("vd-lavc-fast", "yes")
+            setSafeOptionString("vd-lavc-skiploopfilter", "nonref")
+        }
 
         val isHighQuality = decoderPreferences.highQualityScaling().get()
         val scaler = if (isHighQuality) "spline36" else "bilinear"
@@ -112,6 +122,10 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         setSafeOptionString("dither", if (isHighQuality) "fruit" else "no")
 
         // ANZ -->
+        val needsFullGpu = isSmoothMotion ||
+            decoderPreferences.videoDebanding().get() == Debanding.GPU ||
+            decoderPreferences.enableAnime4K().get()
+
         if (isSmoothMotion) {
             mpv?.setOptionString("video-sync", "display-resample")
             mpv?.setOptionString("video-sync-max-audio-change", "0.125")
@@ -126,11 +140,10 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
             mpv?.setOptionString("video-sync-max-audio-change", "0.125")
             mpv?.setOptionString("video-sync-max-video-change", "1")
             mpv?.setOptionString("interpolation", "no")
-            mpv?.setOptionString("gpu-dumb-mode", "auto")
+            mpv?.setOptionString("gpu-dumb-mode", if (needsFullGpu) "no" else "auto")
         }
         // ANZ <--
 
-        val vfChain = buildVFChain(decoderPreferences)
         if (vfChain.isNotEmpty()) {
             mpv?.setOptionString("vf", vfChain)
         }
@@ -180,8 +193,11 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
     fun postInitOptions() {
         when (decoderPreferences.videoDebanding().get()) {
             Debanding.None -> {}
-            Debanding.CPU -> mpv?.setOptionString("vf", "gradfun=radius=12")
-            Debanding.GPU -> mpv?.setOptionString("deband", "yes")
+            Debanding.CPU -> mpv?.command("vf", "add", "@deband:gradfun=radius=12")
+            Debanding.GPU -> {
+                mpv?.setOptionString("gpu-dumb-mode", "no")
+                mpv?.setOptionString("deband", "yes")
+            }
         }
 
         // ANZ -->
