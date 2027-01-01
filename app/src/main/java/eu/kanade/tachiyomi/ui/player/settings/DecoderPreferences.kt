@@ -10,6 +10,8 @@ class DecoderPreferences(
 ) {
     fun performanceProfile() = preferenceStore.getEnum("pref_performance_profile", PlayerEfficiency.Automatic)
     fun tryHWDecoding() = preferenceStore.getBoolean("pref_try_hwdec", true)
+    fun hwdecZeroCopy() = preferenceStore.getBoolean("pref_hwdec_zero_copy", true)
+    fun swFastDecoding() = preferenceStore.getBoolean("pref_sw_fast_decoding", false)
     fun gpuNext() = preferenceStore.getBoolean("pref_gpu_next", false)
     fun videoDebanding() = preferenceStore.getEnum("pref_video_debanding", Debanding.None)
     fun useYUV420P() = preferenceStore.getBoolean("use_yuv420p", false)
