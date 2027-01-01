@@ -2950,8 +2950,23 @@ anime.editCover(Injekt.get<tachiyomi.source.localanime.image.LocalAnimeSourceCov
 
     // ANZ -->
     fun updateDecoder(decoder: Decoder) {
-        _manualDecoder.update { decoder }
-        mpv.setPropertyString("hwdec", decoder.value)
+        val effectiveDecoder = if (decoder == Decoder.HW && decoderPreferences.hwdecZeroCopy().get()) {
+            val vfChain = buildVFChain(decoderPreferences)
+            val needsCopy = (decoderPreferences.smoothMotion().get() && decoderPreferences.interpolationFPSLimit().get() > 0) ||
+                vfChain.isNotEmpty() ||
+                decoderPreferences.videoDebanding().get() == Debanding.CPU
+            if (needsCopy) Decoder.HW else Decoder.HWPlus
+        } else {
+            decoder
+        }
+
+        _manualDecoder.update { effectiveDecoder }
+        mpv.setPropertyString("hwdec", effectiveDecoder.value)
+
+        if (effectiveDecoder == Decoder.SW && decoderPreferences.swFastDecoding().get()) {
+            mpv.setPropertyString("vd-lavc-fast", "yes")
+            mpv.setPropertyString("vd-lavc-skiploopfilter", "all")
+        }
     }
 
     fun getDecoder() {
