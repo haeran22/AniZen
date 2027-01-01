@@ -136,13 +136,25 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
 
         val isHighQuality = decoderPreferences.highQualityScaling().get()
         val scaler = if (isHighQuality) "spline36" else "bilinear"
+        val downscaler = decoderPreferences.dscaleFilter().get()
+        val dParam1 = decoderPreferences.dscaleParam1().get().trim()
+        val dParam2 = decoderPreferences.dscaleParam2().get().trim()
+
         setSafeOptionString("scale", scaler)
         setSafeOptionString("cscale", scaler)
-        setSafeOptionString("dscale", scaler)
+        setSafeOptionString("dscale", downscaler)
+        if (dParam1.isNotEmpty()) {
+            setSafeOptionString("dscale-param1", dParam1)
+        }
+        if (dParam2.isNotEmpty()) {
+            setSafeOptionString("dscale-param2", dParam2)
+        }
         setSafeOptionString("dither", if (isHighQuality) "fruit" else "no")
 
         // ANZ -->
+        val customDownscalerActive = downscaler != "bilinear" && downscaler != "nearest"
         val needsFullGpu = isSmoothMotion ||
+            customDownscalerActive ||
             decoderPreferences.videoDebanding().get() == Debanding.GPU ||
             decoderPreferences.enableAnime4K().get()
 
