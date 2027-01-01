@@ -101,28 +101,33 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
             vfChain.isNotEmpty() ||
             decoderPreferences.videoDebanding().get() == Debanding.CPU
 
+        val useZeroCopy = decoderPreferences.hwdecZeroCopy().get()
         val defaultHwdec = when {
             !decoderPreferences.tryHWDecoding().get() -> "no"
-            needsCopy -> "mediacodec-copy"
+            needsCopy || !useZeroCopy -> "mediacodec-copy"
             else -> "mediacodec"
         }
         mpv?.setOptionString("hwdec", defaultHwdec)
 
-        // Aplicar perfil de rendimiento (PlayerEfficiency)
+        // Decodificación rápida en SW (baja calidad) y perfiles de eficiencia
+        val swFast = decoderPreferences.swFastDecoding().get()
         when (decoderPreferences.performanceProfile().get()) {
             PlayerEfficiency.MaxPerformance -> {
-                // Máximo rendimiento / baja calidad en SW: omite filtro de bucle y acelera decodificación
                 setSafeOptionString("vd-lavc-fast", "yes")
-                setSafeOptionString("vd-lavc-skiploopfilter", "all")
-                setSafeOptionString("vd-lavc-skipframe", "nonref")
+                setSafeOptionString("vd-lavc-skiploopfilter", if (swFast) "all" else "nonref")
+                if (swFast) setSafeOptionString("vd-lavc-skipframe", "nonref")
             }
             PlayerEfficiency.Balanced -> {
-                setSafeOptionString("vd-lavc-fast", "yes")
-                setSafeOptionString("vd-lavc-skiploopfilter", "nonref")
+                if (swFast || defaultHwdec == "no") {
+                    setSafeOptionString("vd-lavc-fast", "yes")
+                    setSafeOptionString("vd-lavc-skiploopfilter", if (swFast) "all" else "nonref")
+                }
             }
             PlayerEfficiency.Automatic -> {
-                // En automático solo aplica ahorro ligero si estamos decodificando por SW
-                if (defaultHwdec == "no") {
+                if (swFast) {
+                    setSafeOptionString("vd-lavc-fast", "yes")
+                    setSafeOptionString("vd-lavc-skiploopfilter", "all")
+                } else if (defaultHwdec == "no") {
                     setSafeOptionString("vd-lavc-fast", "yes")
                     setSafeOptionString("vd-lavc-skiploopfilter", "nonref")
                 }
