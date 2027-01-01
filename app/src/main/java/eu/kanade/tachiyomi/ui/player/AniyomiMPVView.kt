@@ -118,7 +118,7 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         val swFast = decoderPreferences.swFastDecoding().get()
         val perfProfile = decoderPreferences.performanceProfile().get()
         when (perfProfile) {
-            PlayerEfficiency.MaxPerformance -> {
+            PlayerEfficiency.MaxPerformance, PlayerEfficiency.PowerSaver -> {
                 setSafeOptionString("vd-lavc-fast", "yes")
                 setSafeOptionString("vd-lavc-skiploopfilter", if (swFast) "all" else "nonref")
                 if (swFast) setSafeOptionString("vd-lavc-skipframe", "nonref")
@@ -341,7 +341,8 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         mpv?.setOptionString("alang", audioPreferences.preferredAudioLanguages().get())
         mpv?.setOptionString("audio-delay", (audioPreferences.audioDelay().get() / 1000.0).toString())
         mpv?.setOptionString("audio-pitch-correction", audioPreferences.enablePitchCorrection().get().toString())
-        if (decoderPreferences.performanceProfile().get() == PlayerEfficiency.MaxPerformance) {
+        val perfProfile = decoderPreferences.performanceProfile().get()
+        if (perfProfile == PlayerEfficiency.MaxPerformance || perfProfile == PlayerEfficiency.PowerSaver) {
             setSafeOptionString("af", "scaletempo")
         }
         mpv?.setOptionString("volume-max", (audioPreferences.volumeBoostCap().get() + 100).toString())
