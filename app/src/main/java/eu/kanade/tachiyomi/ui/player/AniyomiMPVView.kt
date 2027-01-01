@@ -109,13 +109,21 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         }
         mpv?.setOptionString("hwdec", defaultHwdec)
 
+        // Evita sobrecarga de hilos en SoCs antiguos y evita el thermal throttling
+        setSafeOptionString("vd-lavc-threads", "4")
+        // Asegura que los saltos de frame ocurran solo en salida de video y no rompan el decodificador
+        setSafeOptionString("framedrop", "vo")
+
         // Decodificación rápida en SW (baja calidad) y perfiles de eficiencia
         val swFast = decoderPreferences.swFastDecoding().get()
-        when (decoderPreferences.performanceProfile().get()) {
+        val perfProfile = decoderPreferences.performanceProfile().get()
+        when (perfProfile) {
             PlayerEfficiency.MaxPerformance -> {
                 setSafeOptionString("vd-lavc-fast", "yes")
                 setSafeOptionString("vd-lavc-skiploopfilter", if (swFast) "all" else "nonref")
                 if (swFast) setSafeOptionString("vd-lavc-skipframe", "nonref")
+                setSafeOptionString("correct-downscaling", "no")
+                setSafeOptionString("linear-downscaling", "no")
             }
             PlayerEfficiency.Balanced -> {
                 if (swFast || defaultHwdec == "no") {
