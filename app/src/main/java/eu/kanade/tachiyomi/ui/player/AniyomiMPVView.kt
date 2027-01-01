@@ -108,10 +108,25 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         }
         mpv?.setOptionString("hwdec", defaultHwdec)
 
-        // Optimización para decodificación por Software (SW) en dispositivos antiguos
-        if (defaultHwdec == "no" || decoderPreferences.performanceProfile().name != "Quality") {
-            setSafeOptionString("vd-lavc-fast", "yes")
-            setSafeOptionString("vd-lavc-skiploopfilter", "nonref")
+        // Aplicar perfil de rendimiento (PlayerEfficiency)
+        when (decoderPreferences.performanceProfile().get()) {
+            PlayerEfficiency.MaxPerformance -> {
+                // Máximo rendimiento / baja calidad en SW: omite filtro de bucle y acelera decodificación
+                setSafeOptionString("vd-lavc-fast", "yes")
+                setSafeOptionString("vd-lavc-skiploopfilter", "all")
+                setSafeOptionString("vd-lavc-skipframe", "nonref")
+            }
+            PlayerEfficiency.Balanced -> {
+                setSafeOptionString("vd-lavc-fast", "yes")
+                setSafeOptionString("vd-lavc-skiploopfilter", "nonref")
+            }
+            PlayerEfficiency.Automatic -> {
+                // En automático solo aplica ahorro ligero si estamos decodificando por SW
+                if (defaultHwdec == "no") {
+                    setSafeOptionString("vd-lavc-fast", "yes")
+                    setSafeOptionString("vd-lavc-skiploopfilter", "nonref")
+                }
+            }
         }
 
         val isHighQuality = decoderPreferences.highQualityScaling().get()
