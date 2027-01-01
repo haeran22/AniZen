@@ -341,6 +341,9 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         mpv?.setOptionString("alang", audioPreferences.preferredAudioLanguages().get())
         mpv?.setOptionString("audio-delay", (audioPreferences.audioDelay().get() / 1000.0).toString())
         mpv?.setOptionString("audio-pitch-correction", audioPreferences.enablePitchCorrection().get().toString())
+        if (decoderPreferences.performanceProfile().get() == PlayerEfficiency.MaxPerformance) {
+            setSafeOptionString("af", "scaletempo")
+        }
         mpv?.setOptionString("volume-max", (audioPreferences.volumeBoostCap().get() + 100).toString())
     }
 
