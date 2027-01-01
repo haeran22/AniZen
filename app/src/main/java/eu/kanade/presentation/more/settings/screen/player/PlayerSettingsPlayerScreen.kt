@@ -121,6 +121,9 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
         val hwdecZeroCopy = decoderPreferences.hwdecZeroCopy()
         val swFastDecoding = decoderPreferences.swFastDecoding()
         val useYUV420P = decoderPreferences.useYUV420P()
+        val dscaleFilter = decoderPreferences.dscaleFilter()
+        val dscaleParam1 = decoderPreferences.dscaleParam1()
+        val dscaleParam2 = decoderPreferences.dscaleParam2()
         val preloadMode = playerPreferences.preloadMode()
         val networkAwareThrottling = playerPreferences.networkAwareThrottling()
         val selfHealingLinks = playerPreferences.selfHealingLinks()
@@ -152,6 +155,37 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                     pref = useYUV420P,
                     title = "Forzar formato YUV420P",
                     subtitle = "Corrige pantallas verdes o colores rotos en algunos dispositivos, pero reduce el rendimiento",
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    pref = dscaleFilter,
+                    title = "Filtro de reducción de escala",
+                    subtitle = "Algoritmo usado cuando el video tiene mayor resolución que la pantalla (ej. 1080p a 720p)",
+                    entries = persistentMapOf(
+                        "bilinear" to "bilinear (Rápido / Por defecto)",
+                        "bicubic_fast" to "bicubic_fast",
+                        "oversample" to "oversample",
+                        "mitchell" to "mitchell",
+                        "robidoux" to "robidoux",
+                        "robidouxsharp" to "robidouxsharp",
+                        "bicubic" to "bicubic",
+                        "spline16" to "spline16",
+                        "spline36" to "spline36",
+                        "spline64" to "spline64",
+                        "sinc" to "sinc",
+                        "lanczos" to "lanczos",
+                        "ginseng" to "ginseng",
+                        "nearest" to "nearest (Ultrarrápido)",
+                    ),
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    pref = dscaleParam1,
+                    title = "Parámetro 1 de reducción de escala (dscale-param1)",
+                    subtitle = "Dejar vacío para valor por defecto del filtro",
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    pref = dscaleParam2,
+                    title = "Parámetro 2 de reducción de escala (dscale-param2)",
+                    subtitle = "Dejar vacío para valor por defecto del filtro",
                 ),
                 Preference.PreferenceItem.ListPreference(
                     pref = preloadMode,
