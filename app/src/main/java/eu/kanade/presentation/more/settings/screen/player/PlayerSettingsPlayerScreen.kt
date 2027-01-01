@@ -111,7 +111,6 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
     }
 
     @Composable
-    @Composable
     private fun getPerformanceGroup(
         playerPreferences: PlayerPreferences,
         decoderPreferences: DecoderPreferences,
