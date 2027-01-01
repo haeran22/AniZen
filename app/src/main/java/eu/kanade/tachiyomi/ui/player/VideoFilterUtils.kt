@@ -34,16 +34,30 @@ fun applyFilter(mpv: MPV?, filter: VideoFilters, value: Int, prefs: DecoderPrefe
 fun applyDebandMode(mpv: MPV?, mode: Debanding, prefs: DecoderPreferences) {
     when (mode) {
         Debanding.None -> {
-            mpv?.setOptionString("deband", "no")
+            mpv?.setPropertyBoolean("deband", false)
             mpv?.command("vf", "remove", "@deband")
+            val needsFullGpu = prefs.smoothMotion().get() || prefs.enableAnime4K().get()
+            if (!needsFullGpu) {
+                mpv?.setPropertyString("gpu-dumb-mode", "auto")
+            }
+            if (prefs.tryHWDecoding().get() && buildVFChain(prefs).isEmpty() &&
+                !(prefs.smoothMotion().get() && prefs.interpolationFPSLimit().get() > 0)
+            ) {
+                mpv?.setPropertyString("hwdec", "mediacodec")
+            }
         }
         Debanding.CPU -> {
-            mpv?.setOptionString("deband", "no")
+            mpv?.setPropertyBoolean("deband", false)
+            if (prefs.tryHWDecoding().get()) {
+                mpv?.setPropertyString("hwdec", "mediacodec-copy")
+            }
+            mpv?.command("vf", "remove", "@deband")
             mpv?.command("vf", "add", "@deband:gradfun=radius=12")
         }
         Debanding.GPU -> {
-            mpv?.setOptionString("deband", "yes")
             mpv?.command("vf", "remove", "@deband")
+            mpv?.setPropertyString("gpu-dumb-mode", "no")
+            mpv?.setPropertyBoolean("deband", true)
             // Apply current GPU settings
             DebandSettings.entries.forEach {
                 mpv?.setPropertyInt(it.mpvProperty, it.preference(prefs).get())
