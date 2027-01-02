@@ -112,7 +112,6 @@ fun WebView.setDefaultSettings() {
         builtInZoomControls = true
         displayZoomControls = false
     }
-}
 
     val cookieManager = CookieManager.getInstance()
     cookieManager.setAcceptCookie(true)
