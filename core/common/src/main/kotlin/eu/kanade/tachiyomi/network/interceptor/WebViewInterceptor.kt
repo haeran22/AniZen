@@ -86,6 +86,7 @@ abstract class WebViewInterceptor(
     fun createWebView(request: Request, webViewContext: Context = context): WebView {
         return WebView(webViewContext).apply {
             setDefaultSettings()
+            settings.mediaPlaybackRequiresUserGesture = true
             // ANZ -->
             // Avoid sending empty User-Agent, Chromium WebView will reset to default if empty
             // Set User-Agent and sync Client Hints metadata
