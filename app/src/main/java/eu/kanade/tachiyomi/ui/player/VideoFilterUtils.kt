@@ -76,9 +76,12 @@ fun buildVFChain(decoderPreferences: DecoderPreferences): String {
     if (decoderPreferences.useYUV420P().get()) {
         filters.add("format=yuv420p")
     }
-    val fpsLimit = decoderPreferences.interpolationFPSLimit().get()
-    if (decoderPreferences.smoothMotion().get() && fpsLimit > 0) {
-        filters.add("fps=$fpsLimit")
+    val interpFpsLimit = decoderPreferences.interpolationFPSLimit().get()
+    val perfFpsLimit = decoderPreferences.fpsLimit().get()
+    if (decoderPreferences.smoothMotion().get() && interpFpsLimit > 0) {
+        filters.add("fps=$interpFpsLimit")
+    } else if (perfFpsLimit > 0) {
+        filters.add("fps=$perfFpsLimit")
     }
     return filters.joinToString(",")
 }
