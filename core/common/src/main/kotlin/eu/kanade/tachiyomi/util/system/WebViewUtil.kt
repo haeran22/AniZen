@@ -100,6 +100,7 @@ fun WebView.setDefaultSettings() {
         useWideViewPort = true
         loadWithOverviewMode = true
         cacheMode = WebSettings.LOAD_DEFAULT
+        mediaPlaybackRequiresUserGesture = true
 
         // ANZ -->
         // Handle popups properly
@@ -111,6 +112,7 @@ fun WebView.setDefaultSettings() {
         builtInZoomControls = true
         displayZoomControls = false
     }
+}
 
     val cookieManager = CookieManager.getInstance()
     cookieManager.setAcceptCookie(true)
