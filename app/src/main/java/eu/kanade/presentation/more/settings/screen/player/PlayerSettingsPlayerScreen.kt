@@ -119,6 +119,7 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
         val hwdecZeroCopy = decoderPreferences.hwdecZeroCopy()
         val swFastDecoding = decoderPreferences.swFastDecoding()
         val useYUV420P = decoderPreferences.useYUV420P()
+        val fpsLimit = decoderPreferences.fpsLimit()
         val dscaleFilter = decoderPreferences.dscaleFilter()
         val dscaleParam1 = decoderPreferences.dscaleParam1()
         val dscaleParam2 = decoderPreferences.dscaleParam2()
@@ -152,6 +153,17 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                     pref = useYUV420P,
                     title = "Forzar formato YUV420P",
                     subtitle = "Corrige pantallas verdes o colores rotos en algunos dispositivos, pero reduce el rendimiento",
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    pref = fpsLimit,
+                    title = "Límite de FPS (Ahorro de rendimiento)",
+                    subtitle = "Reduce los fotogramas por segundo sin activar interpolación GPU. Útil para ganar fluidez a velocidad 2x en dispositivos antiguos",
+                    entries = persistentMapOf(
+                        0 to "Desactivado (Original)",
+                        23 to "23 FPS",
+                        22 to "22 FPS",
+                        20 to "20 FPS",
+                    ),
                 ),
                 Preference.PreferenceItem.ListPreference(
                     pref = dscaleFilter,
