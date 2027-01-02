@@ -121,7 +121,6 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
             PlayerEfficiency.MaxPerformance, PlayerEfficiency.PowerSaver -> {
                 setSafeOptionString("vd-lavc-fast", "yes")
                 setSafeOptionString("vd-lavc-skiploopfilter", if (swFast) "all" else "nonref")
-                if (swFast) setSafeOptionString("vd-lavc-skipframe", "nonref")
                 setSafeOptionString("correct-downscaling", "no")
                 setSafeOptionString("linear-downscaling", "no")
             }
