@@ -143,7 +143,14 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
 
         val isHighQuality = decoderPreferences.highQualityScaling().get()
         val scaler = if (isHighQuality) "spline36" else "bilinear"
-        val downscaler = decoderPreferences.dscaleFilter().get()
+        val rawDownscaler = decoderPreferences.dscaleFilter().get()
+        // En GPUs antiguas (como Mali-T720 con mediacodec), cualquier dscale distinto de "bilinear"
+        // fuerza un pase de shader sobre texturas OES que desploma los FPS.
+        val downscaler = if (rawDownscaler == "nearest" && defaultHwdec == "mediacodec") {
+            "bilinear"
+        } else {
+            rawDownscaler
+        }
         val dParam1 = decoderPreferences.dscaleParam1().get().trim()
         val dParam2 = decoderPreferences.dscaleParam2().get().trim()
 
