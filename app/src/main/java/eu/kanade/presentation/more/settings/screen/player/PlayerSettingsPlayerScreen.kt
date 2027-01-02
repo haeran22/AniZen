@@ -160,7 +160,7 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                     title = "Filtro de reducción de escala",
                     subtitle = "Algoritmo usado cuando el video tiene mayor resolución que la pantalla (ej. 1080p a 720p)",
                     entries = persistentMapOf(
-                        "bilinear" to "bilinear (Rápido / Por defecto)",
+                        "bilinear" to "bilinear (Nativo GPU / Máxima fluidez)",
                         "bicubic_fast" to "bicubic_fast",
                         "oversample" to "oversample",
                         "mitchell" to "mitchell",
@@ -173,7 +173,7 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                         "sinc" to "sinc",
                         "lanczos" to "lanczos",
                         "ginseng" to "ginseng",
-                        "nearest" to "nearest (Ultrarrápido)",
+                        "nearest" to "nearest",
                     ),
                 ),
                 Preference.PreferenceItem.EditTextPreference(
