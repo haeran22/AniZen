@@ -109,8 +109,8 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         }
         mpv?.setOptionString("hwdec", defaultHwdec)
 
-        // Evita sobrecarga de hilos en SoCs antiguos y evita el thermal throttling
-        setSafeOptionString("vd-lavc-threads", "4")
+        // Usa todos los núcleos disponibles en SW (igual que mpv-android)
+        setSafeOptionString("vd-lavc-threads", "0")
         // Asegura que los saltos de frame ocurran solo en salida de video y no rompan el decodificador
         setSafeOptionString("framedrop", "vo")
 
